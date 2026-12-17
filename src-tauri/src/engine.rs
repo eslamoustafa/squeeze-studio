@@ -4,6 +4,7 @@ use fast_image_resize as fir;
 use serde_json::{json, Map, Value};
 use std::io::Cursor;
 use std::time::Instant;
+use crate::meta;
 
 pub const MAX_PIXELS: u64 = 100_000_000;
 pub const MAX_DIM: u32 = 16_384;
@@ -29,6 +30,7 @@ pub struct Decoded {
     pub pages: u32,
     pub depth16: bool,
     pub has_profile: bool,
+    pub exif: Option<Vec<u8>>,
 }
 
 // ---------- formats ----------
@@ -49,6 +51,8 @@ pub const FORMATS: &[Format] = &[
     Format { id: "jpeg-native", name: "JPEG · fast", ext: "jpg", description: "Fast JPEG encoder", lossless: false },
     Format { id: "png-native", name: "PNG · fast", ext: "png", description: "Fast lossless PNG", lossless: true },
     Format { id: "bmp", name: "BMP", ext: "bmp", description: "Uncompressed bitmap · large files", lossless: false },
+    Format { id: "jxl", name: "JPEG XL", ext: "jxl", description: "Smallest files · lossless JPEG repack · fewer apps open it", lossless: true },
+    Format { id: "svg", name: "SVG", ext: "svg", description: "Optimize SVG files · stays vector", lossless: true },
 ];
 
 fn default_options(id: &str) -> Value {
@@ -87,7 +91,9 @@ fn sniff(b: &[u8]) -> &'static str {
     else if at(0, b"II*\0") || at(0, b"MM\0*") { "tiff" }
     else if at(0, b"BM") { "bmp" }
     else if at(4, b"ftyp") && (at(8, b"avif") || at(8, b"avis")) { "avif" }
+    else if at(4, b"ftyp") && [b"heic", b"heix", b"hevc", b"heim", b"heis", b"mif1", b"msf1"].iter().any(|s| at(8, *s)) { "heic" }
     else if at(0, &[0xFF, 0x0A]) || at(4, b"JXL ") { "jxl" }
+    else if crate::psd::is_psd(b) { "psd" }
     else if at(0, &[0xF4, 0xFF, 0x6F]) { "wp2" }
     else {
         let head = String::from_utf8_lossy(&b[..b.len().min(4096)]).to_ascii_lowercase();
@@ -124,6 +130,11 @@ pub fn decode(b: &[u8]) -> R<Decoded> {
         "svg" => decode_svg(b),
         "jxl" => decode_jxl(b),
         "avif" => decode_avif(b),
+        "psd" => crate::psd::composite_rgba(b).map(|px| {
+            let has_alpha = px.data.chunks_exact(4).any(|p| p[3] < 255);
+            Decoded { px, format: "psd", has_alpha, pages: 1, depth16: false, has_profile: false, exif: None }
+        }),
+        "heic" => crate::wic::decode(b).map(|(px, has_alpha)| Decoded { px, format: "heic", has_alpha, pages: 1, depth16: false, has_profile: false, exif: None }),
         fmt => decode_raster(b, fmt),
     }
 }
@@ -140,6 +151,7 @@ fn decode_raster(b: &[u8], fmt: &'static str) -> R<Decoded> {
     let icc = dec.icc_profile().ok().flatten();
     let orientation = dec.orientation().ok();
     let ct = dec.color_type();
+    let exif = dec.exif_metadata().ok().flatten();
     let mut img = image::DynamicImage::from_decoder(dec).map_err(err)?;
     if let Some(o) = orientation {
         img.apply_orientation(o);
@@ -166,21 +178,27 @@ fn decode_raster(b: &[u8], fmt: &'static str) -> R<Decoded> {
         pages,
         depth16: ct.bytes_per_pixel() / ct.channel_count() as u8 > 1,
         has_profile: icc.is_some(),
+        exif,
     })
 }
 
-fn decode_svg(b: &[u8]) -> R<Decoded> {
-    use resvg::{tiny_skia, usvg};
+fn svg_tree(b: &[u8]) -> R<resvg::usvg::Tree> {
+    use resvg::usvg;
     // System fonts load once, on the first SVG that has text.
     static FONTS: std::sync::OnceLock<usvg::FontdbResolver> = std::sync::OnceLock::new();
     let resolvers = usvg::Resolvers { font: FONTS.get_or_init(usvg::FontdbResolver::system), ..Default::default() };
-    let tree = usvg::Tree::from_data(b, &usvg::Options::default(), &resolvers).map_err(err)?;
+    usvg::Tree::from_data(b, &usvg::Options::default(), &resolvers).map_err(err)
+}
+
+fn decode_svg(b: &[u8]) -> R<Decoded> {
+    use resvg::tiny_skia;
+    let tree = svg_tree(b)?;
     let size = tree.size().to_int_size();
     check_size(size.width(), size.height())?;
     let mut pm = tiny_skia::Pixmap::new(size.width(), size.height()).ok_or("SVG has no size.")?;
     resvg::render(&tree, tiny_skia::Transform::default(), &mut pm.as_mut());
     let data = pm.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect();
-    Ok(Decoded { px: Pixels { data, width: size.width(), height: size.height() }, format: "svg", has_alpha: true, pages: 1, depth16: false, has_profile: false })
+    Ok(Decoded { px: Pixels { data, width: size.width(), height: size.height() }, format: "svg", has_alpha: true, pages: 1, depth16: false, has_profile: false, exif: None })
 }
 
 fn decode_jxl(b: &[u8]) -> R<Decoded> {
@@ -194,7 +212,7 @@ fn decode_jxl(b: &[u8]) -> R<Decoded> {
     let mut buf = vec![0u8; w as usize * h as usize * ch];
     stream.write_to_buffer(&mut buf);
     let data = expand_channels(&buf, ch);
-    Ok(Decoded { px: Pixels { data, width: w, height: h }, format: "jxl", has_alpha: ch == 2 || ch == 4, pages: (img.num_loaded_keyframes() as u32).max(1), depth16: false, has_profile: false })
+    Ok(Decoded { px: Pixels { data, width: w, height: h }, format: "jxl", has_alpha: ch == 2 || ch == 4, pages: (img.num_loaded_keyframes() as u32).max(1), depth16: false, has_profile: false, exif: None })
 }
 
 fn expand_channels(buf: &[u8], ch: usize) -> Vec<u8> {
@@ -218,7 +236,7 @@ fn decode_avif(b: &[u8]) -> R<Decoded> {
         Image::Gray16(i) => { let (w, h) = (i.width(), i.height()); (i.pixels().flat_map(|p| { let v = (p.value() >> 8) as u8; [v, v, v, 255] }).collect(), w, h) }
     };
     check_size(w as u32, h as u32)?;
-    Ok(Decoded { px: Pixels { data, width: w as u32, height: h as u32 }, format: "avif", has_alpha: true, pages: 1, depth16: false, has_profile: false })
+    Ok(Decoded { px: Pixels { data, width: w as u32, height: h as u32 }, format: "avif", has_alpha: true, pages: 1, depth16: false, has_profile: false, exif: None })
 }
 
 // ---------- pixel operations ----------
@@ -295,7 +313,7 @@ fn flag(a: &Map<String, Value>, k: &str, d: bool) -> bool {
     a.get(k).and_then(|v| v.as_bool().or_else(|| v.as_f64().map(|n| n != 0.0))).unwrap_or(d)
 }
 
-fn encode_webp(px: &Pixels, q: u32, lossless: bool, a: &Map<String, Value>) -> R<Vec<u8>> {
+fn webp_config(q: u32, lossless: bool, a: &Map<String, Value>) -> R<webp::WebPConfig> {
     let mut c = webp::WebPConfig::new().map_err(|_| "WebP setup failed.")?;
     c.quality = q as f32;
     c.lossless = lossless as i32;
@@ -322,6 +340,11 @@ fn encode_webp(px: &Pixels, q: u32, lossless: bool, a: &Map<String, Value>) -> R
     c.near_lossless = if lossless { 100 } else { num(a, "near_lossless", 100.0) as i32 };
     c.use_sharp_yuv = num(a, "use_sharp_yuv", 0.0) as i32;
     c.thread_level = 1;
+    Ok(c)
+}
+
+fn encode_webp(px: &Pixels, q: u32, lossless: bool, a: &Map<String, Value>) -> R<Vec<u8>> {
+    let c = webp_config(q, lossless, a)?;
     let mem = webp::Encoder::from_rgba(&px.data, px.width, px.height)
         .encode_advanced(&c)
         .map_err(|e| format!("WebP encoding failed: {e:?}"))?;
@@ -350,16 +373,46 @@ fn encode_mozjpeg(px: &Pixels, q: u32, s444: bool, a: &Map<String, Value>) -> R<
     .map_err(err)
 }
 
-fn encode_avif(px: &Pixels, q: u32, a: &Map<String, Value>) -> R<Vec<u8>> {
+fn encode_avif(px: &Pixels, q: u32, a: &Map<String, Value>, exif: Option<&[u8]>) -> R<Vec<u8>> {
     let rgba: Vec<ravif::RGBA8> = px.data.chunks_exact(4).map(|p| ravif::RGBA8::new(p[0], p[1], p[2], p[3])).collect();
     let speed = num(a, "speed", 6.0).clamp(1.0, 10.0) as u8;
-    let out = ravif::Encoder::new()
+    let mut enc = ravif::Encoder::new();
+    if let Some(e) = exif {
+        enc = enc.with_exif(e.to_vec());
+    }
+    let out = enc
         .with_quality(q as f32)
         .with_alpha_quality(q as f32)
         .with_speed(speed)
         .encode_rgba(ravif::Img::new(rgba.as_slice(), px.width as usize, px.height as usize))
         .map_err(err)?;
     Ok(out.avif_file)
+}
+
+fn encode_jxl(px: &Pixels, q: u32, lossless: bool, exif: Option<&[u8]>) -> R<Vec<u8>> {
+    use jpegxl_rs::encode::{EncoderFrame, Metadata};
+    let runner = jpegxl_rs::parallel::threads_runner::ThreadsRunner::default();
+    let alpha = px.data.chunks_exact(4).any(|p| p[3] < 255);
+    let mut enc = jpegxl_rs::encoder_builder().parallel_runner(&runner).has_alpha(alpha).lossless(lossless).jpeg_quality(q as f32).build().map_err(err)?;
+    if let Some(e) = exif {
+        // The Exif box starts with a 4-byte offset to the TIFF header.
+        let boxed: Vec<u8> = [0u8; 4].iter().chain(e).copied().collect();
+        enc.add_metadata(&Metadata::Exif(&boxed), false);
+    }
+    if alpha {
+        enc.encode_frame(&EncoderFrame::new(&px.data).num_channels(4), px.width, px.height).map_err(err)
+    } else {
+        let rgb: Vec<u8> = px.data.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        enc.encode_frame(&EncoderFrame::new(&rgb).num_channels(3), px.width, px.height).map_err(err)
+    }
+}
+
+/// Repacks a JPEG into JPEG XL without decoding it: same pixels, and the JPEG can be rebuilt bit for bit.
+fn repack_jpeg(b: &[u8], keep_meta: bool) -> R<Vec<u8>> {
+    let src = if keep_meta { b.to_vec() } else { meta::strip_jpeg(b) };
+    let runner = jpegxl_rs::parallel::threads_runner::ThreadsRunner::default();
+    let mut enc = jpegxl_rs::encoder_builder().parallel_runner(&runner).use_container(true).uses_original_profile(true).build().map_err(err)?;
+    enc.encode_jpeg(&src).map_err(err)
 }
 
 fn encode_png_fast(px: &Pixels) -> R<Vec<u8>> {
@@ -441,37 +494,67 @@ fn checked_int(v: Option<&Value>, lo: i64, hi: i64, fallback: i64) -> i64 {
     v.and_then(Value::as_f64).map(|n| (n.round() as i64).clamp(lo, hi)).unwrap_or(fallback)
 }
 
-pub fn compress(b: &[u8], o: &Value) -> R<Output> {
-    let started = Instant::now();
-    let format = o["format"].as_str().unwrap_or("webp");
-    let f = FORMATS.iter().find(|f| f.id == format).ok_or("Unsupported output format.")?;
-    let lossless = o["lossless"].as_bool().unwrap_or(false);
-    let quantize_on = o["quantize"].as_bool().unwrap_or(false);
-    let gray = o["grayscale"].as_bool().unwrap_or(false);
-    let target_kb = o["targetKB"].as_f64().filter(|n| *n > 0.0);
-    let is_png = matches!(format, "png" | "png-native");
+/// Mean SSIM over 8×8 luma blocks, both images composited over grey. 1.0 means identical.
+pub fn similarity(a: &Pixels, b: &Pixels) -> f64 {
+    if (a.width, a.height) != (b.width, b.height) || a.width < 8 || a.height < 8 {
+        return 0.0;
+    }
+    let luma = |p: &[u8]| {
+        let y = 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
+        let al = p[3] as f64 / 255.0;
+        y * al + 128.0 * (1.0 - al)
+    };
+    let (w, h) = (a.width as usize, a.height as usize);
+    let (c1, c2) = ((0.01f64 * 255.0).powi(2), (0.03f64 * 255.0).powi(2));
+    let (mut total, mut n) = (0.0, 0usize);
+    for by in (0..=h - 8).step_by(8) {
+        for bx in (0..=w - 8).step_by(8) {
+            let (mut sa, mut sb, mut saa, mut sbb, mut sab) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            for y in by..by + 8 {
+                for x in bx..bx + 8 {
+                    let i = (y * w + x) * 4;
+                    let (pa, pb) = (luma(&a.data[i..i + 4]), luma(&b.data[i..i + 4]));
+                    sa += pa;
+                    sb += pb;
+                    saa += pa * pa;
+                    sbb += pb * pb;
+                    sab += pa * pb;
+                }
+            }
+            let (ma, mb) = (sa / 64.0, sb / 64.0);
+            let (va, vb, cov) = (saa / 64.0 - ma * ma, sbb / 64.0 - mb * mb, sab / 64.0 - ma * mb);
+            total += ((2.0 * ma * mb + c1) * (2.0 * cov + c2)) / ((ma * ma + mb * mb + c1) * (va + vb + c2));
+            n += 1;
+        }
+    }
+    total / n as f64
+}
 
-    let d = decode(b)?;
-    if d.pages > 1 && !o["firstFrame"].as_bool().unwrap_or(false) {
-        return Err("Animated image: enable First frame only to export a still image.".into());
-    }
-    if lossless && !f.lossless {
-        return Err("This format does not support lossless mode. Choose WebP or PNG.".into());
-    }
-    if lossless && (quantize_on || gray) {
-        return Err("Color reduction and grayscale are incompatible with lossless mode.".into());
-    }
-    if lossless && (d.depth16 || d.has_profile) && !is_png {
-        return Err("Use PNG for lossless export of 16 bit or color-profile images.".into());
-    }
-    if target_kb.is_some() && (lossless || is_png || format == "bmp") {
-        return Err("Target file size requires a lossy format.".into());
-    }
+fn trim(p: &Pixels) -> Pixels {
+    let (w, h) = (p.width as usize, p.height as usize);
+    let solid = |x: usize, y: usize| p.data[(y * w + x) * 4 + 3] != 0;
+    let rows: Vec<usize> = (0..h).filter(|&y| (0..w).any(|x| solid(x, y))).collect();
+    let (Some(&top), Some(&bottom)) = (rows.first(), rows.last()) else { return p.clone() };
+    let left = (0..w).find(|&x| (top..=bottom).any(|y| solid(x, y))).unwrap_or(0);
+    let right = (0..w).rev().find(|&x| (top..=bottom).any(|y| solid(x, y))).unwrap_or(w - 1);
+    let cw = right - left + 1;
+    let data = (top..=bottom).flat_map(|y| p.data[(y * w + left) * 4..(y * w + left + cw) * 4].iter().copied()).collect();
+    Pixels { data, width: cw as u32, height: (bottom - top + 1) as u32 }
+}
 
-    let mut p = d.px.clone();
+fn hex_color(o: &Value) -> [u8; 3] {
+    let hex = o["background"].as_str().unwrap_or("#ffffff");
+    let bg = if hex.len() == 7 && hex.starts_with('#') { u32::from_str_radix(&hex[1..], 16).unwrap_or(0xffffff) } else { 0xffffff };
+    [(bg >> 16) as u8, (bg >> 8) as u8, bg as u8]
+}
+
+/// Trim, resize, colour and orientation changes, in that order. Animation frames skip trim and palettes.
+fn prepare(mut p: Pixels, o: &Value, format: &str, frame: bool) -> R<Pixels> {
+    if o["trim"].as_bool().unwrap_or(false) && !frame {
+        p = trim(&p);
+    }
     let rz = &o["resize"];
-    let resized = rz["enabled"].as_bool().unwrap_or(false);
-    if resized {
+    if rz["enabled"].as_bool().unwrap_or(false) {
         let w = rz["width"].as_f64().filter(|n| *n > 0.0);
         let h = rz["height"].as_f64().filter(|n| *n > 0.0);
         let bad = |n: Option<f64>| n.is_some_and(|n| n.fract() != 0.0 || n < 1.0 || n > MAX_DIM as f64);
@@ -493,13 +576,11 @@ pub fn compress(b: &[u8], o: &Value) -> R<Output> {
         };
         p = resize(&p, tw, th, kernel(rz["kernel"].as_str().unwrap_or("lanczos3")))?;
     }
-    if gray {
+    if o["grayscale"].as_bool().unwrap_or(false) {
         grayscale(&mut p);
     }
-    if matches!(format, "jpeg" | "jpeg-native" | "bmp") {
-        let hex = o["background"].as_str().unwrap_or("#ffffff");
-        let bg = if hex.len() == 7 && hex.starts_with('#') { u32::from_str_radix(&hex[1..], 16).unwrap_or(0xffffff) } else { 0xffffff };
-        flatten(&mut p, [(bg >> 16) as u8, (bg >> 8) as u8, bg as u8]);
+    if matches!(format, "jpeg" | "jpeg-native" | "bmp") || o["flatten"].as_bool().unwrap_or(false) {
+        flatten(&mut p, hex_color(o));
     }
     let rotate = o["rotate"].as_i64().unwrap_or(0);
     let (flip, flop) = (o["flip"].as_bool().unwrap_or(false), o["flop"].as_bool().unwrap_or(false));
@@ -510,27 +591,143 @@ pub fn compress(b: &[u8], o: &Value) -> R<Output> {
         if flop { image::imageops::flip_horizontal_in_place(&mut i); }
         p = from_image(i);
     }
-    if quantize_on {
+    if o["quantize"].as_bool().unwrap_or(false) && !frame {
         p = quantize(&p, checked_int(o.get("colors"), 2, 256, 256) as u32, o["dither"].as_f64().unwrap_or(1.0) as f32)?;
     }
+    Ok(p)
+}
 
+/// Every frame of an animated GIF or WebP, fully composited, with its delay in milliseconds.
+fn frames(b: &[u8], fmt: &str) -> R<Vec<(Pixels, i32)>> {
+    use image::AnimationDecoder;
+    let list = match fmt {
+        "gif" => image::codecs::gif::GifDecoder::new(Cursor::new(b)).map_err(err)?.into_frames().collect_frames().map_err(err)?,
+        "webp" => image::codecs::webp::WebPDecoder::new(Cursor::new(b)).map_err(err)?.into_frames().collect_frames().map_err(err)?,
+        _ => return Err("Only GIF and WebP animations can be kept.".into()),
+    };
+    let area: u64 = list.iter().map(|f| f.buffer().width() as u64 * f.buffer().height() as u64).sum();
+    if area > 4 * MAX_PIXELS {
+        return Err("This animation is too large to keep. Enable First frame only.".into());
+    }
+    // Browsers play very short GIF delays at 100 ms.
+    Ok(list.into_iter().map(|f| { let (n, d) = f.delay().numer_denom_ms(); let ms = if d == 0 { 0 } else { n / d }; (from_image(f.into_buffer()), if ms <= 10 { 100 } else { ms as i32 }) }).collect())
+}
+
+fn encode_animation(list: &[(Pixels, i32)], q: u32, lossless: bool, a: &Map<String, Value>) -> R<Vec<u8>> {
+    let c = webp_config(q, lossless, a)?;
+    let (w, h) = (list[0].0.width, list[0].0.height);
+    let mut enc = webp::AnimEncoder::new(w, h, &c);
+    enc.set_loop_count(0);
+    let mut t = 0;
+    for (p, ms) in list {
+        enc.add_frame(webp::AnimFrame::from_rgba(&p.data, p.width, p.height, t));
+        t += ms;
+    }
+    Ok(enc.try_encode().map_err(|e| format!("Animated WebP encoding failed: {e:?}"))?.to_vec())
+}
+
+/// Smaller, normalised SVG markup; vectors stay vectors.
+fn optimize_svg(b: &[u8]) -> R<Vec<u8>> {
+    use resvg::usvg;
+    let tree = svg_tree(b)?;
+    let opt = usvg::WriteOptions { indent: usvg::Indent::None, attributes_indent: usvg::Indent::None, ..Default::default() };
+    Ok(tree.to_string(&opt).into_bytes())
+}
+
+fn size_info(b: &[u8], output: &[u8]) -> Value {
+    json!({"originalBytes": b.len(), "bytes": output.len(), "savings": ((1.0 - output.len() as f64 / b.len() as f64) * 1000.0).round() / 10.0})
+}
+
+pub fn compress(b: &[u8], o: &Value) -> R<Output> {
+    let started = Instant::now();
+    let format = o["format"].as_str().unwrap_or("webp");
+    let f = FORMATS.iter().find(|f| f.id == format).ok_or("Unsupported output format.")?;
+    let lossless = o["lossless"].as_bool().unwrap_or(false);
+    let quantize_on = o["quantize"].as_bool().unwrap_or(false);
+    let gray = o["grayscale"].as_bool().unwrap_or(false);
+    let target_kb = o["targetKB"].as_f64().filter(|n| *n > 0.0);
+    let target_sim = o["targetSimilarity"].as_f64().filter(|n| *n > 0.0 && *n < 1.0).filter(|_| target_kb.is_none());
+    let is_png = matches!(format, "png" | "png-native");
+    let metadata = o["metadata"].as_str().unwrap_or("strip");
+
+    if format == "svg" {
+        if sniff(b) != "svg" {
+            return Err("SVG output needs an SVG file. Choose another format for this image.".into());
+        }
+        let mut output = optimize_svg(b)?;
+        let kept = output.len() >= b.len();
+        if kept { output = b.to_vec(); }
+        let d = decode(b)?;
+        let mut info = size_info(b, &output);
+        for (k, v) in [("width", json!(d.px.width)), ("height", json!(d.px.height)), ("extension", json!("svg")), ("keptOriginal", json!(kept)), ("similarity", json!(100.0)), ("warnings", json!([])), ("duration", json!(started.elapsed().as_millis() as u64))] {
+            info[k] = v;
+        }
+        return Ok(Output { buffer: output, preview: None, screen: None, info });
+    }
+
+    let d = decode(b)?;
+    let animated = d.pages > 1 && !o["firstFrame"].as_bool().unwrap_or(false);
+    if animated && format != "webp" {
+        return Err("Animated image: choose WebP to keep the animation, or enable First frame only.".into());
+    }
+    if lossless && !f.lossless {
+        return Err("This format does not support lossless mode. Choose WebP or PNG.".into());
+    }
+    if lossless && (quantize_on || gray) {
+        return Err("Color reduction and grayscale are incompatible with lossless mode.".into());
+    }
+    let edited = o["resize"]["enabled"].as_bool().unwrap_or(false) || o["rotate"].as_i64().unwrap_or(0) != 0 || ["flip", "flop", "quantize", "grayscale", "trim", "flatten"].iter().any(|k| o[*k].as_bool().unwrap_or(false));
+    let repack = format == "jxl" && lossless && d.format == "jpeg" && !edited;
+    if lossless && (d.depth16 || d.has_profile) && !is_png && !repack {
+        return Err("Use PNG for lossless export of 16 bit or color-profile images.".into());
+    }
+    if (target_kb.is_some() || target_sim.is_some()) && (lossless || is_png || format == "bmp") {
+        return Err("Target file size requires a lossy format.".into());
+    }
     let empty = Map::new();
     let a = o["advanced"].as_object().unwrap_or(&empty);
+    let mut quality = checked_int(o.get("quality"), 1, 100, 82) as u32;
+
+    if animated {
+        let list = frames(b, d.format)?.into_iter().map(|(p, ms)| prepare(p, o, format, true).map(|p| (p, ms))).collect::<R<Vec<_>>>()?;
+        let output = encode_animation(&list, quality, lossless, a)?;
+        let first = &list[0].0;
+        let mut info = size_info(b, &output);
+        let warnings: Vec<&str> = if output.len() > b.len() { vec!["Output is larger than the original. Try a lower quality."] } else { vec![] };
+        for (k, v) in [("width", json!(first.width)), ("height", json!(first.height)), ("extension", json!("webp")), ("quality", json!(quality)), ("keptOriginal", json!(false)), ("frames", json!(list.len())), ("warnings", json!(warnings)), ("duration", json!(started.elapsed().as_millis() as u64))] {
+            info[k] = v;
+        }
+        return Ok(Output { buffer: output, preview: None, screen: None, info });
+    }
+
+    let p = prepare(d.px.clone(), o, format, false)?;
+    let exif = match (metadata, &d.exif) {
+        ("keep" | "nogps", Some(e)) => meta::clean(e, metadata == "nogps"),
+        _ => None,
+    };
     let s444 = o["subsampling"].as_str() == Some("444");
     let encode = |q: u32| -> R<Vec<u8>> {
-        match format {
+        let out = match format {
             "webp" => encode_webp(&p, q, lossless, a),
             "jpeg" => encode_mozjpeg(&p, q, s444, a),
-            "avif" => encode_avif(&p, q, a),
+            "avif" => encode_avif(&p, q, a, exif.as_deref()),
             "png" => encode_oxipng(&p, checked_int(a.get("level"), 0, 6, 2) as u8),
             "png-native" => encode_png_fast(&p),
             "jpeg-native" => encode_jpeg_fast(&p, q, s444, o["progressive"].as_bool().unwrap_or(false)),
             "bmp" => encode_bmp(&p),
+            "jxl" if repack => repack_jpeg(b, metadata != "strip"),
+            "jxl" => encode_jxl(&p, q, lossless, exif.as_deref()),
             _ => Err("Unsupported output format.".into()),
-        }
+        }?;
+        Ok(match &exif {
+            Some(_) if format == "jxl" => out,
+            Some(e) => meta::embed(f.ext, out, e, p.width, p.height, d.has_alpha),
+            None => out,
+        })
     };
-    let mut quality = checked_int(o.get("quality"), 1, 100, 82) as u32;
-    let mut output = encode(quality)?;
+    let sim_of = |buf: &[u8]| decode(buf).map(|x| similarity(&p, &x.px));
+    let mut output;
+    let mut similarity_score = None;
     if let Some(kb) = target_kb {
         let target = (kb * 1024.0) as usize;
         let (mut low, mut high) = (1u32, 100u32);
@@ -552,9 +749,33 @@ pub fn compress(b: &[u8], o: &Value) -> R<Output> {
         let (buf, q) = best.or(min).expect("at least one round ran");
         output = buf;
         quality = q;
+    } else if let Some(goal) = target_sim {
+        // Lowest quality that still looks the same: search 30–100.
+        let (mut low, mut high) = (30u32, 100u32);
+        let mut best: Option<(Vec<u8>, u32, f64)> = None;
+        while low <= high {
+            let q = (low + high) / 2;
+            let buf = encode(q)?;
+            let s = sim_of(&buf)?;
+            if s >= goal {
+                best = Some((buf, q, s));
+                if q == 0 { break; }
+                high = q - 1;
+            } else {
+                low = q + 1;
+            }
+        }
+        let (buf, q, s) = match best { Some(b) => b, None => { let buf = encode(100)?; let s = sim_of(&buf)?; (buf, 100, s) } };
+        output = buf;
+        quality = q;
+        similarity_score = Some(s);
+    } else {
+        output = encode(quality)?;
     }
 
-    let untouched = !resized && rotate == 0 && !flip && !flop && !quantize_on && !gray && d.pages == 1;
+    let resized = o["resize"]["enabled"].as_bool().unwrap_or(false);
+    let rotate = o["rotate"].as_i64().unwrap_or(0);
+    let untouched = !resized && rotate == 0 && !o["flip"].as_bool().unwrap_or(false) && !o["flop"].as_bool().unwrap_or(false) && !quantize_on && !gray && !o["trim"].as_bool().unwrap_or(false) && !o["flatten"].as_bool().unwrap_or(false) && d.pages == 1;
     let mut kept_original = false;
     // 16 bit or colour-managed PNGs keep their exact original bytes in lossless PNG mode.
     if is_png && lossless && (d.depth16 || d.has_profile) {
@@ -565,7 +786,11 @@ pub fn compress(b: &[u8], o: &Value) -> R<Output> {
     if is_png && d.format == "png" && untouched {
         if format == "png" && !d.has_profile && !d.depth16 {
             let level = checked_int(a.get("level"), 0, 6, 2) as u8;
-            if let Ok(candidate) = oxipng::optimize_from_memory(b, &oxipng::Options::from_preset(level)) {
+            let mut opts = oxipng::Options::from_preset(level);
+            if metadata == "strip" {
+                opts.strip = oxipng::StripChunks::Safe;
+            }
+            if let Ok(candidate) = oxipng::optimize_from_memory(b, &opts) {
                 if candidate.len() < output.len() { output = candidate; }
             }
         }
@@ -574,22 +799,32 @@ pub fn compress(b: &[u8], o: &Value) -> R<Output> {
 
     // The window shows these formats as they are; the screen copy needs the real decoded output.
     let lossless_out = lossless || is_png || format == "bmp";
+    let shown = if lossless_out { None } else { Some(decode(&output)?.px) };
+    let similarity_score = if lossless_out && !quantize_on { 1.0 } else { similarity_score.unwrap_or_else(|| shown.as_ref().map_or(1.0, |s| similarity(&p, s))) };
     let screen = if p.width.max(p.height) > SCREEN {
-        let shown = if lossless_out { p.clone() } else { decode(&output)?.px };
-        screen_of(&shown)?
-    } else { None };
+        screen_of(shown.as_ref().unwrap_or(&p))?
+    } else if format == "jxl" {
+        // The window can't show JPEG XL, so it gets a PNG of the result.
+        Some(png_fast(shown.as_ref().unwrap_or(&p))?)
+    } else {
+        None
+    };
     let larger = output.len() > b.len();
     let mut warnings = Vec::<&str>::new();
     if d.pages > 1 { warnings.push("First frame exported; animation removed."); }
-    if matches!(format, "jpeg" | "jpeg-native" | "bmp") && d.has_alpha { warnings.push("Transparency flattened onto the selected background."); }
+    if (matches!(format, "jpeg" | "jpeg-native" | "bmp") || o["flatten"].as_bool().unwrap_or(false)) && d.has_alpha { warnings.push("Transparency flattened onto the selected background."); }
+    if metadata != "strip" && exif.is_some() && matches!(format, "bmp" | "png-native" | "jpeg-native") { warnings.push("This format can't carry camera data, so it was removed."); }
     if larger { warnings.push(if f.ext == "png" { "PNG is larger than the source. Choose WebP for a smaller file." } else { "Output is larger than the original. Try a different format or quality." }); }
-    let info = json!({
-        "width": p.width, "height": p.height, "extension": f.ext, "quality": quality, "keptOriginal": kept_original,
-        "originalBytes": b.len(), "bytes": output.len(),
-        "savings": ((1.0 - output.len() as f64 / b.len() as f64) * 1000.0).round() / 10.0,
-        "targetMet": target_kb.map(|kb| output.len() as f64 <= kb * 1024.0),
-        "duration": started.elapsed().as_millis() as u64, "warnings": warnings,
-    });
+    let mut info = size_info(b, &output);
+    for (k, v) in [
+        ("width", json!(p.width)), ("height", json!(p.height)), ("extension", json!(f.ext)), ("quality", json!(quality)), ("keptOriginal", json!(kept_original)),
+        ("targetMet", json!(target_kb.map(|kb| output.len() as f64 <= kb * 1024.0))),
+        ("similarity", json!((similarity_score * 1000.0).floor() / 10.0)),
+        ("metadataKept", json!(exif.is_some() && !matches!(format, "bmp" | "png-native" | "jpeg-native"))),
+        ("duration", json!(started.elapsed().as_millis() as u64)), ("warnings", json!(warnings)),
+    ] {
+        info[k] = v;
+    }
     Ok(Output { buffer: output, preview: None, screen, info })
 }
 
@@ -696,6 +931,119 @@ mod tests {
         assert!(check_size(20_000, 6_000).is_err());
     }
 
+    fn jpeg_with_exif() -> Vec<u8> {
+        let plain = run(&png(&photo(64, 48)), json!({"format": "jpeg", "quality": 95})).buffer;
+        meta::embed("jpg", plain, &crate::meta::tests::sample(), 64, 48, false)
+    }
+
+    #[test]
+    fn metadata_is_stripped_by_default_and_kept_on_request() {
+        use image::ImageDecoder;
+        let exif_of = |b: &[u8]| image::ImageReader::new(Cursor::new(b)).with_guessed_format().unwrap().into_decoder().unwrap().exif_metadata().unwrap();
+        let src = jpeg_with_exif();
+        assert!(decode(&src).unwrap().exif.is_some(), "source carries EXIF");
+        for f in ["jpeg", "webp", "png"] {
+            let stripped = run(&src, json!({"format": f}));
+            assert!(exif_of(&stripped.buffer).is_none(), "{f} strips by default");
+            let kept = run(&src, json!({"format": f, "metadata": "keep"}));
+            let e = exif_of(&kept.buffer).unwrap_or_else(|| panic!("{f} keeps EXIF"));
+            assert_eq!(kept.info["metadataKept"], true);
+            assert!(e.windows(4).any(|w| w == [30, 0, 0, 0]), "{f} keeps GPS");
+            let nogps = exif_of(&run(&src, json!({"format": f, "metadata": "nogps"})).buffer).unwrap();
+            assert!(!nogps.windows(4).any(|w| w == [30, 0, 0, 0]), "{f} drops GPS");
+            // The source says "rotate 90°": pixels are turned once and the copy says "upright", so no double turn.
+            assert_eq!(decode(&kept.buffer).unwrap().px.width, 48, "{f} turned exactly once");
+        }
+        let avif = run(&src, json!({"format": "avif", "metadata": "keep"}));
+        assert!(decode(&avif.buffer).is_ok());
+    }
+
+    #[test]
+    fn similarity_tracks_quality_and_finds_the_lowest_safe_setting() {
+        let p = photo(256, 256);
+        assert!((similarity(&p, &p) - 1.0).abs() < 1e-9);
+        let src = png(&p);
+        let low = run(&src, json!({"format": "jpeg", "quality": 10}));
+        let high = run(&src, json!({"format": "jpeg", "quality": 95}));
+        assert!(low.info["similarity"].as_f64() < high.info["similarity"].as_f64());
+        assert_eq!(run(&src, json!({"format": "png"})).info["similarity"], 100.0);
+        let auto = run(&src, json!({"format": "webp", "targetSimilarity": 0.95}));
+        assert!(auto.info["similarity"].as_f64().unwrap() >= 95.0);
+        assert!(auto.info["quality"].as_u64().unwrap() < 100);
+    }
+
+    #[test]
+    fn trim_and_flatten() {
+        let mut p = Pixels { data: vec![0; 20 * 10 * 4], width: 20, height: 10 };
+        for y in 2..5 { for x in 3..9 { p.data[(y * 20 + x) * 4..][..4].copy_from_slice(&[255, 0, 0, 255]); } }
+        let out = run(&png(&p), json!({"format": "png", "trim": true}));
+        assert_eq!((out.info["width"].as_u64(), out.info["height"].as_u64()), (Some(6), Some(3)));
+        let flat = run(&png(&p), json!({"format": "png", "flatten": true, "background": "#00ff00"}));
+        assert_eq!(&decode(&flat.buffer).unwrap().px.data[..4], &[0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn animated_gif_becomes_animated_webp() {
+        let mut gif = Vec::new();
+        {
+            let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+            for c in [0u8, 120, 240] {
+                let img = image::RgbaImage::from_pixel(16, 16, image::Rgba([c, 0, 0, 255]));
+                enc.encode_frame(image::Frame::from_parts(img, 0, 0, image::Delay::from_numer_denom_ms(50, 1))).unwrap();
+            }
+        }
+        assert!(compress(&gif, &json!({"format": "jpeg"})).is_err());
+        let out = run(&gif, json!({"format": "webp", "quality": 90}));
+        assert_eq!(out.info["frames"], 3);
+        assert!(decode(&out.buffer).unwrap().pages > 1, "output is animated");
+        let still = run(&gif, json!({"format": "webp", "firstFrame": true}));
+        assert_eq!(decode(&still.buffer).unwrap().pages, 1);
+    }
+
+    #[test]
+    fn jpeg_xl_encodes_and_repacks_jpeg_losslessly() {
+        let src = png(&photo(96, 64));
+        let lossy = run(&src, json!({"format": "jxl", "quality": 80}));
+        assert_eq!(decode(&lossy.buffer).unwrap().px.width, 96);
+        assert!(lossy.screen.is_some(), "the window gets a PNG copy");
+        let exact = run(&src, json!({"format": "jxl", "lossless": true}));
+        assert!(decode(&exact.buffer).unwrap().px.data == photo(96, 64).data);
+        let jpg = run(&src, json!({"format": "jpeg", "quality": 90})).buffer;
+        let repacked = run(&jpg, json!({"format": "jxl", "lossless": true}));
+        assert!(repacked.buffer.len() < jpg.len(), "{} vs {}", repacked.buffer.len(), jpg.len());
+        // The JPEG comes back bit for bit, which is what "lossless repack" promises.
+        let (_, back) = jpegxl_rs::decoder_builder().build().unwrap().reconstruct(&repacked.buffer).unwrap();
+        assert!(matches!(back, jpegxl_rs::decode::Data::Jpeg(j) if j == meta::strip_jpeg(&jpg)));
+        let with_exif = jpeg_with_exif();
+        assert!(decode(&meta::strip_jpeg(&with_exif)).unwrap().exif.is_none());
+        assert!(decode(&run(&with_exif, json!({"format": "jxl", "quality": 80, "metadata": "keep"})).buffer).is_ok());
+    }
+
+    #[test]
+    fn svg_output_stays_vector() {
+        let svg = br##"<?xml version="1.0"?>
+<!-- a long comment that an optimizer should drop ............................................... -->
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">   <metadata>made by hand</metadata>
+    <rect width="40" height="20" fill="#00aa00"/>
+</svg>"##;
+        let out = run(svg, json!({"format": "svg"}));
+        assert!(out.buffer.len() < svg.len());
+        assert!(String::from_utf8_lossy(&out.buffer).contains("<svg"));
+        assert_eq!(decode(&out.buffer).unwrap().px.data[1], 170);
+        assert!(compress(&png(&photo(8, 8)), &json!({"format": "svg"})).is_err());
+    }
+
+    /// `SQUEEZE_HEIC=photo.heic cargo test heic -- --ignored` on a PC with HEIF Image Extensions.
+    #[test]
+    #[ignore]
+    fn heic_decodes_through_windows() {
+        let b = std::fs::read(std::env::var("SQUEEZE_HEIC").unwrap()).unwrap();
+        let d = decode(&b).unwrap();
+        println!("HEIC {} x {} alpha {}", d.px.width, d.px.height, d.has_alpha);
+        assert_eq!(d.format, "heic");
+        assert!(run(&b, json!({"format": "webp"})).buffer.len() > 100);
+    }
+
     #[test]
     fn svg_renders() {
         let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#0a0"/></svg>"##;
@@ -715,6 +1063,15 @@ mod bench {
             let t = std::time::Instant::now();
             let out = super::compress(&b, &serde_json::json!({"format": f, "quality": 82})).unwrap();
             println!("BENCH {f} {} ms {} bytes", t.elapsed().as_millis(), out.buffer.len());
+        }
+        for f in ["webp", "jpeg", "avif"] {
+            for q in [40, 60, 75, 82, 90, 95] {
+                let out = super::compress(&b, &serde_json::json!({"format": f, "quality": q})).unwrap();
+                println!("SIM {f} q{q} {}% {} bytes", out.info["similarity"], out.buffer.len());
+            }
+            let t = std::time::Instant::now();
+            let out = super::compress(&b, &serde_json::json!({"format": f, "targetSimilarity": 0.99})).unwrap();
+            println!("AUTO {f} q{} {}% {} bytes {} ms", out.info["quality"], out.info["similarity"], out.buffer.len(), t.elapsed().as_millis());
         }
     }
 }

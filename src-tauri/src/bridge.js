@@ -4,7 +4,7 @@
   if (window.top !== window) return;
   const saved = __BOOT__;
   const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-  const boot = { theme: saved.theme === 'dark' || saved.theme === 'light' ? saved.theme : dark ? 'dark' : 'light', language: saved.language, mica: saved.mica };
+  const boot = { theme: ['dark', 'light', 'amoled'].includes(saved.theme) ? saved.theme : dark ? 'dark' : 'light', themeChoice: saved.theme || 'system', accent: saved.accent, reduceMotion: saved.reduceMotion, language: saved.language, mica: saved.mica };
   const T = () => window.__TAURI__;
   const call = (cmd, args, opts) => T().core.invoke(cmd, args, opts).catch(e => ({ error: String(e?.message || e) }));
   const ar = () => document.documentElement.lang === 'ar';
@@ -55,9 +55,11 @@
     process: (ids, options) => call('process', { ids, options }),
     cancel: () => call('cancel'),
     remove: ids => call('remove', { ids }),
-    save: (kind, ids, suffix) => call('save', { kind, ids, suffix }),
+    save: (kind, ids, suffix, sizes, options) => call('save', { kind, ids, suffix, sizes, options }),
+    watch: (options, stop) => call('watch', { options, stop }),
+    shellMenu: enable => call('shell_menu', { enable }),
     preferences: prefs => call('preferences', { prefs }),
-    reveal: () => call('reveal'),
+    reveal: path => call('reveal', { path }),
     onEvent: callback => { let stop = () => {}; T().event.listen('studio-event', e => callback(e.payload)).then(u => { stop = u; }); return () => stop(); },
   });
 

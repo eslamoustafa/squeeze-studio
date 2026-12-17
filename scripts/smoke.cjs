@@ -4,6 +4,8 @@ const root=path.join(__dirname,'..'),work=path.join(root,'qa','run-'+Date.now())
 let app,page;const checks=[],errors=[];
 async function idle(){await page.waitForFunction(()=>document.querySelector('#cancelBtn').hidden,{timeout:60000});}
 async function currentDone(){await page.waitForFunction(()=>{const row=document.querySelector('li.current .status-pill');return row&&(row.classList.contains('done')||row.classList.contains('optimized'))&&document.querySelector('#cancelBtn').hidden;},{timeout:60000});}
+// Opens Settings, clicks a choice in its pane, and closes it again.
+async function pick(sel){await page.locator('#settingsBtn').click();const pane=await page.locator(sel).evaluate(e=>e.closest('section').dataset.pane);await page.locator(`.settings-nav [data-pane=${pane}]`).click();await page.locator(sel).click();await page.waitForTimeout(450);await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('#settingsDialog').open);}
 async function allDone(n){await page.waitForFunction(n=>document.querySelectorAll('.status-pill.done,.status-pill.optimized').length===n&&document.querySelector('#cancelBtn').hidden,n,{timeout:60000});}
 async function screenshot(name){const fullscreen=await page.evaluate(()=>!!document.fullscreenElement);await page.screenshot({path:path.join(work,name+'.png'),fullPage:!fullscreen,scale:'css',animations:'disabled'});}
 async function wipe(percent){const stage=await page.locator('#stage').boundingBox(),handle=await page.locator('#wipeLine').boundingBox();await page.evaluate(()=>{window.pointerTrace=[];for(const type of ['pointerdown','pointerup'])document.addEventListener(type,e=>window.pointerTrace.push({type:e.type,x:e.clientX,y:e.clientY,target:e.target.id}),{capture:true,once:true});});await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);await page.mouse.down();await page.mouse.move(stage.x+stage.width*percent/100,stage.y+stage.height/2,{steps:10});await page.mouse.up();const actual=Number(await page.locator('#wipeRange').inputValue());assert.ok(Math.abs(actual-percent)<=1,JSON.stringify({actual,percent,stage,handle,viewport:await page.evaluate(()=>({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,trace:window.pointerTrace}))}));}
@@ -14,9 +16,8 @@ async function wipe(percent){const stage=await page.locator('#stage').boundingBo
  await sharp({create:{width:40,height:40,channels:3,background:'#215fb3'}}).png({palette:true,colors:2,compressionLevel:9}).toFile(indexed);
  await fs.copyFile(path.join(__dirname,'fixtures/indexed.png'),indexed);
  await sharp({create:{width:180,height:100,channels:4,background:{r:60,g:150,b:220,alpha:.4}}}).png().toFile(transparent);
- ({app,page}=await launch());page.on('pageerror',e=>errors.push(e.message));await page.waitForFunction(()=>document.querySelector('#format').options.length===7);
- if(await page.locator('html').getAttribute('lang')==='ar')await page.locator('#langBtn').click();
- if(await page.locator('html').getAttribute('data-theme')==='dark')await page.locator('#themeBtn').click();
+ ({app,page}=await launch());page.on('pageerror',e=>errors.push(e.message));await page.waitForFunction(()=>document.querySelector('#format').options.length===9);
+ await pick('[data-lang=en]');await pick('[data-theme-choice=light]');
  await page.locator('#preset').selectOption('balanced');
  assert.equal(await page.locator('#reportBtn').count(),0);assert.equal(await page.locator('.header-center,.work-heading h1,.setting-note,.format-chips,footer').count(),0);
  const csv=await page.evaluate(()=>window.studio.save('csv',[]));assert.match(csv.error,/Unknown export/);checks.push('redundant copy and CSV removed');
@@ -82,8 +83,8 @@ async function wipe(percent){const stage=await page.locator('#stage').boundingBo
    await page.locator('#queueBody li').last().locator('.file-cell').click();await page.waitForFunction(()=>document.querySelector('#stageLoading').hidden&&document.querySelector('#beforeImage').naturalWidth===3872);await page.locator('#beforeImage').evaluate(image=>image.decode());await page.locator('#afterImage').evaluate(image=>image.decode());
  }
  await page.evaluate(()=>{document.querySelector('#toast').hidden=true;document.querySelector('#advancedDetails').open=false;document.querySelector('#settingsScroll').scrollTop=0;});
- await page.setViewportSize({width:1440,height:980});await screenshot('04-light-english');await page.locator('#langBtn').click();await screenshot('05-light-arabic');
- await page.locator('#themeBtn').click();await screenshot('06-dark-arabic');await page.locator('#themeBtn').click();await page.locator('#langBtn').click();
+ await page.setViewportSize({width:1440,height:980});await screenshot('04-light-english');await pick('[data-lang=ar]');await screenshot('05-light-arabic');
+ await pick('[data-theme-choice=amoled]');await pick('[data-accent-choice=blue]');await page.locator('#settingsBtn').click();await page.locator('.settings-nav [data-pane=appearance]').click();await page.waitForTimeout(400);await screenshot('06-settings-amoled-arabic');await page.keyboard.press('Escape');await pick('[data-accent-choice=green]');await pick('[data-theme-choice=light]');await pick('[data-lang=en]');
  await page.setViewportSize({width:1040,height:800});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await screenshot('07-compact');checks.push('high-contrast light theme, dark theme, Arabic RTL and compact layout');
  const broken=await page.locator('img').evaluateAll(es=>es.filter(e=>e.offsetParent!==null&&(!e.complete||!e.naturalWidth)).map(e=>e.src));assert.deepEqual(broken,[]);assert.deepEqual(errors,[]);
  const runtime=await app.evaluate(({app})=>({version:app.getVersion(),packaged:app.isPackaged,portable:!!process.env.PORTABLE_EXECUTABLE_DIR}));

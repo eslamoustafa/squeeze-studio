@@ -1,0 +1,95 @@
+# Builds SqueezeStudio.exe on GitHub's own Windows runner, has SignPath sign it, and attaches it
+# to a draft release. Run it from the Actions tab, or push a tag such as v3.2.0.
+#
+# Signing starts once these are set in the repository settings (Settings > Secrets and variables > Actions):
+#   secret   SIGNPATH_API_TOKEN
+#   variable SIGNPATH_ORGANIZATION_ID
+#   variable SIGNPATH_PROJECT_SLUG        (e.g. squeeze-studio)
+#   variable SIGNPATH_POLICY_SLUG         (e.g. release-signing)
+# Until then the release gets the unsigned EXE.
+#
+# upload-artifact zips the EXE, so the SignPath artifact configuration is:
+#   <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+#     <zip-file><pe-file path="SqueezeStudio.exe"><authenticode-sign/></pe-file></zip-file>
+#   </artifact-configuration>
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install NASM and Ninja
+        run: choco install nasm ninja --no-progress -y
+
+      - name: Test and build
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Program Files\NASM;$env:PATH"
+          npm ci
+          npm test
+          npm run build
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item src-tauri\target\release\squeeze-studio.exe dist\SqueezeStudio.exe
+
+      - name: Upload the unsigned EXE
+        id: upload-unsigned-artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: SqueezeStudio-unsigned
+          path: dist/SqueezeStudio.exe
+
+      - name: Sign with SignPath
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-artifact.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Use the signed EXE
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item signed\SqueezeStudio.exe dist\SqueezeStudio.exe -Force
+          $sig = Get-AuthenticodeSignature dist\SqueezeStudio.exe
+          if ($sig.Status -ne 'Valid') { throw "Signature check failed: $($sig.Status)" }
+
+      - name: Checksums
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash dist\SqueezeStudio.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  SqueezeStudio.exe" | Set-Content dist\SHA256SUMS.txt -Encoding ascii
+          Get-Content dist\SHA256SUMS.txt
+
+      - name: Draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          # A release published by hand keeps its files; CI only drafts missing ones.
+          gh release view "v$version" *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "Release v$version already exists; leaving it as is."; exit 0 }
+          gh release create "v$version" dist\SqueezeStudio.exe dist\SHA256SUMS.txt --draft --title "Squeeze Studio $version" --generate-notes

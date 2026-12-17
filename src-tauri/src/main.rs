@@ -1,6 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod cli;
 mod engine;
+mod meta;
 mod pdf;
+mod psd;
+mod wic;
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -11,7 +15,7 @@ use tauri_plugin_dialog::DialogExt;
 
 type R<T> = Result<T, String>;
 const IMAGE_BASE: &str = "http://squeeze.localhost";
-const VALID: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "jxl", "bmp", "tif", "tiff", "gif", "svg", "pdf"];
+pub const VALID: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "heic", "heif", "jxl", "bmp", "tif", "tiff", "gif", "svg", "pdf", "psd", "psb"];
 const BROWSER_READABLE: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "bmp", "pdf"];
 
 struct Item {
@@ -49,6 +53,7 @@ struct Inner {
     active: bool,
     last_saved: Option<PathBuf>,
     paste_count: u32,
+    watching: Option<Arc<AtomicBool>>,
 }
 
 struct Studio {
@@ -80,7 +85,7 @@ fn emit_item(app: &AppHandle, st: &Studio, id: &str) {
 fn window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("main")
 }
-fn ext_of(p: &Path) -> String {
+pub fn ext_of(p: &Path) -> String {
     p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
 }
 
@@ -99,8 +104,19 @@ pub fn safe_name(name: &str) -> String {
     n
 }
 
+/// A file name from the user's template. Without {name} the template is a suffix, as before.
+/// Tokens: {name} {w} {h} {q} {format}.
+pub fn output_name(template: &str, stem: &str, result: &Value) -> String {
+    let t: String = template.chars().map(|c| if "<>:\"/\\|?*".contains(c) || (c as u32) < 32 { '_' } else { c }).take(80).collect();
+    let ext = result["extension"].as_str().unwrap_or("bin");
+    let base = if t.contains("{name}") { t.replace("{name}", stem) } else { format!("{stem}{t}") };
+    let num = |k: &str| result[k].as_u64().map(|n| n.to_string()).unwrap_or_default();
+    let base = base.replace("{w}", &num("width")).replace("{h}", &num("height")).replace("{q}", &num("quality")).replace("{format}", ext);
+    safe_name(&format!("{base}.{ext}"))
+}
+
 /// Exclusive creation: never overwrites an original or an earlier result.
-fn write_unique(dir: &Path, name: &str, data: &[u8]) -> R<PathBuf> {
+pub fn write_unique(dir: &Path, name: &str, data: &[u8]) -> R<PathBuf> {
     use std::io::Write;
     let safe = safe_name(name);
     let (stem, ext) = match safe.rfind('.') {
@@ -377,12 +393,18 @@ fn mime(p: &Path) -> &'static str {
         "webp" => "image/webp",
         "avif" => "image/avif",
         "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
         "pdf" => "application/pdf",
         _ => "application/octet-stream",
     }
 }
 
 // ---------- compression ----------
+
+/// PDFs and Photoshop files keep their own format; everything else goes through the image engine.
+pub fn compress_any(b: &[u8], o: &Value) -> R<engine::Output> {
+    if pdf::is_pdf(b) { pdf::compress(b, o) } else if psd::is_psd(b) { psd::compress(b, o) } else { engine::compress(b, o) }
+}
 
 #[tauri::command]
 async fn process(app: AppHandle, st: State<'_, Arc<Studio>>, ids: Vec<String>, options: Value) -> R<Value> {
@@ -475,7 +497,7 @@ async fn process_one(app: &AppHandle, st: &Arc<Studio>, id: &str, options: &Arc<
     set("processing", None, None, None);
     emit_item(app, st, id);
     let opts = options.clone();
-    let job = tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| if pdf::is_pdf(&b) { pdf::compress(&b, &opts) } else { engine::compress(&b, &opts) }));
+    let job = tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| compress_any(&b, &opts)));
     // Cancel answers at once; an encode already running finishes in the background and is dropped.
     let r = tokio::select! {
         r = job => r.map_err(|e| e.to_string()).and_then(|r| r),
@@ -501,9 +523,10 @@ async fn process_one(app: &AppHandle, st: &Arc<Studio>, id: &str, options: &Arc<
             let mut result = out.info.clone();
             let base = format!("{IMAGE_BASE}/{id}");
             result["url"] = json!(format!("{base}/{}", if screen.is_some() { "output-screen" } else { "output" }));
-            result["full"] = json!(format!("{base}/output"));
+            // JPEG XL and Photoshop files are shown through their PNG copy.
+            result["full"] = json!(format!("{base}/{}", if screen.is_some() && matches!(ext.as_str(), "jxl" | "psd" | "psb") { "output-screen" } else { "output" }));
             result["screenScale"] = json!(screen_scale(&out.info, screen.is_some()));
-            result["filename"] = json!(safe_name(&format!("{stem}-squeezed.{ext}")));
+            result["filename"] = json!(output_name("-squeezed", &stem, &out.info));
             set("done", Some(result), None, Some((dest, screen)));
         }
         Err(e) => set("error", None, Some(e), None),
@@ -540,12 +563,12 @@ fn remove(st: State<'_, Arc<Studio>>, ids: Vec<String>) -> R<Value> {
 // ---------- saving ----------
 
 #[tauri::command]
-async fn save(app: AppHandle, st: State<'_, Arc<Studio>>, kind: String, ids: Vec<String>, suffix: Option<String>) -> R<Value> {
+async fn save(app: AppHandle, st: State<'_, Arc<Studio>>, kind: String, ids: Vec<String>, suffix: Option<String>, sizes: Option<Vec<u32>>, options: Option<Value>) -> R<Value> {
     if !["single", "folder", "zip", "beside"].contains(&kind.as_str()) {
         return Err("Unknown export type.".into());
     }
-    let suffix: String = suffix.unwrap_or_else(|| "-squeezed".into()).chars().map(|c| if "<>:\"/\\|?*".contains(c) || (c as u32) < 32 { '_' } else { c }).take(40).collect();
-    let chosen: Vec<(String, PathBuf, Option<PathBuf>, String, u64)> = {
+    let template = suffix.unwrap_or_else(|| "-squeezed".into());
+    let mut chosen: Vec<(String, PathBuf, Option<PathBuf>, String, u64)> = {
         let inner = st.lock();
         if inner.active {
             return Err("Wait until processing finishes before exporting.".into());
@@ -556,12 +579,38 @@ async fn save(app: AppHandle, st: State<'_, Arc<Studio>>, kind: String, ids: Vec
                 let out = i.output.clone()?;
                 let ext = i.result["extension"].as_str()?.to_string();
                 let stem = Path::new(&i.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                Some((safe_name(&format!("{stem}{suffix}.{ext}")), out, i.source.clone(), ext, i.result["bytes"].as_u64().unwrap_or(0)))
+                Some((output_name(&template, &stem, &i.result), out, i.source.clone(), ext, i.result["bytes"].as_u64().unwrap_or(0)))
             })
             .collect()
     };
     if chosen.is_empty() {
         return Err("Compress an image before saving.".into());
+    }
+    // Extra widths are encoded now, from the original, with the same settings.
+    let sizes: Vec<u32> = sizes.unwrap_or_default().into_iter().filter(|w| (16..=engine::MAX_DIM).contains(w)).take(8).collect();
+    if kind != "single" && !sizes.is_empty() {
+        let options = options.filter(Value::is_object).ok_or("Missing settings for extra sizes.")?;
+        let jobs: Vec<(String, PathBuf, String, Option<PathBuf>, u64)> = {
+            let inner = st.lock();
+            ids.iter().filter_map(|id| inner.items.iter().find(|i| &i.id == id)).filter(|i| i.output.is_some() && i.meta["kind"] != "pdf" && i.meta["format"] != "psd")
+                .map(|i| (i.id.clone(), i.path.clone(), i.name.clone(), i.source.clone(), i.meta["width"].as_u64().unwrap_or(0))).collect()
+        };
+        for (id, path, name, source, width) in jobs {
+            for &w in sizes.iter().filter(|&&w| (w as u64) < width) {
+                let mut o = options.clone();
+                o["resize"] = json!({"enabled": true, "width": w, "fit": "inside", "kernel": options["resize"]["kernel"].as_str().unwrap_or("lanczos3")});
+                o["targetKB"] = Value::Null;
+                let path = path.clone();
+                let out = tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| engine::compress(&b, &o)))
+                    .await.map_err(|e| e.to_string())??;
+                let stem = Path::new(&name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                let t = if template.contains("{w}") { template.clone() } else { format!("{template}-{{w}}w") };
+                let ext = out.info["extension"].as_str().unwrap_or("bin").to_string();
+                let tmp = st.temp.join(format!("{id}-{w}.{ext}"));
+                std::fs::write(&tmp, &out.buffer).map_err(|e| e.to_string())?;
+                chosen.push((output_name(&t, &stem, &out.info), tmp, source.clone(), ext, out.buffer.len() as u64));
+            }
+        }
     }
     let read = |p: &Path| std::fs::read(p).map_err(|e| e.to_string());
     let remember = |p: &PathBuf| st.lock().last_saved = Some(p.clone());
@@ -631,11 +680,38 @@ async fn save(app: AppHandle, st: State<'_, Arc<Studio>>, kind: String, ids: Vec
 }
 
 #[tauri::command]
-fn reveal(st: State<'_, Arc<Studio>>) -> Value {
-    if let Some(p) = st.lock().last_saved.clone() {
+fn reveal(st: State<'_, Arc<Studio>>, path: Option<String>) -> Value {
+    // A watched file's own path, or the last thing saved here.
+    if let Some(p) = path.map(PathBuf::from).filter(|p| p.is_file()).or_else(|| st.lock().last_saved.clone()) {
         let _ = std::process::Command::new("explorer").arg("/select,").arg(p).spawn();
     }
     json!({"ok": true})
+}
+
+// ---------- watch folder and Explorer menu ----------
+
+/// Compresses every new image that lands in a folder, into a "Squeezed" folder inside it.
+#[tauri::command]
+async fn watch(app: AppHandle, st: State<'_, Arc<Studio>>, options: Option<Value>, stop: Option<bool>) -> R<Value> {
+    if let Some(flag) = st.lock().watching.take() {
+        flag.store(true, Ordering::SeqCst);
+    }
+    if stop.unwrap_or(false) {
+        return Ok(json!({"watching": false}));
+    }
+    let options = options.filter(Value::is_object).ok_or("Missing settings.")?;
+    let Some(dir) = pick(&app, true, false).await.and_then(|v| v.into_iter().next()) else { return Ok(json!({"cancelled": true})) };
+    let flag = Arc::new(AtomicBool::new(false));
+    st.lock().watching = Some(flag.clone());
+    let (app2, dir2) = (app.clone(), dir.clone());
+    std::thread::spawn(move || cli::watch_loop(&dir2, &options, &flag, |event| emit(&app2, event)));
+    Ok(json!({"watching": true, "path": dir}))
+}
+
+#[tauri::command]
+fn shell_menu(st: State<'_, Arc<Studio>>, enable: bool) -> R<Value> {
+    cli::set_shell_menu(enable, st.ar())?;
+    Ok(json!({"enabled": cli::shell_menu_installed()}))
 }
 
 // ---------- window and preferences ----------
@@ -649,9 +725,12 @@ fn ready(app: AppHandle) -> Value {
     json!({"ok": true})
 }
 
+/// Interface languages, as in ui/app.js.
+const LANGUAGES: &[&str] = &["en", "ar", "es", "fr", "de", "pt", "it", "ru", "tr", "zh", "ja", "ko", "hi", "id", "fa"];
+
 fn theme_of(t: &str) -> Option<tauri::Theme> {
     match t {
-        "dark" => Some(tauri::Theme::Dark),
+        "dark" | "amoled" => Some(tauri::Theme::Dark),
         "light" => Some(tauri::Theme::Light),
         _ => None,
     }
@@ -675,20 +754,31 @@ fn appearance(app: AppHandle, st: State<'_, Arc<Studio>>, theme: String) -> R<Va
 #[tauri::command]
 fn bootstrap(app: AppHandle, st: State<'_, Arc<Studio>>) -> Value {
     let inner = st.lock();
-    json!({"prefs": inner.prefs, "formats": engine::formats(), "version": app.package_info().version.to_string(), "portable": true, "items": inner.items.iter().map(Item::serial).collect::<Vec<_>>()})
+    json!({"prefs": inner.prefs, "formats": engine::formats(), "version": app.package_info().version.to_string(), "portable": true, "shellMenu": cli::shell_menu_installed(), "items": inner.items.iter().map(Item::serial).collect::<Vec<_>>()})
 }
 
 #[tauri::command]
 fn preferences(st: State<'_, Arc<Studio>>, prefs: Value) -> Value {
     let mut inner = st.lock();
-    if let Some(l) = prefs["language"].as_str().filter(|l| ["en", "ar"].contains(l)) {
+    if let Some(l) = prefs["language"].as_str().filter(|l| LANGUAGES.contains(l)) {
         inner.prefs["language"] = json!(l);
     }
-    if let Some(t) = prefs["theme"].as_str().filter(|t| ["light", "dark"].contains(t)) {
+    if let Some(t) = prefs["theme"].as_str().filter(|t| ["system", "light", "dark", "amoled"].contains(t)) {
         inner.prefs["theme"] = json!(t);
+    }
+    if let Some(a) = prefs["accent"].as_str().filter(|a| ["green", "blue", "violet", "pink", "orange", "teal", "graphite"].contains(a)) {
+        inner.prefs["accent"] = json!(a);
+    }
+    for key in ["reduceMotion", "autoCompress"] {
+        if let Some(b) = prefs[key].as_bool() {
+            inner.prefs[key] = json!(b);
+        }
     }
     if prefs["settings"].is_object() {
         inner.prefs["settings"] = prefs["settings"].clone();
+    }
+    if prefs["lastOptions"].is_object() {
+        inner.prefs["lastOptions"] = prefs["lastOptions"].clone();
     }
     if let Some(p) = prefs["presets"].as_array() {
         inner.prefs["presets"] = json!(p.iter().take(30).collect::<Vec<_>>());
@@ -700,7 +790,7 @@ fn preferences(st: State<'_, Arc<Studio>>, prefs: Value) -> Value {
 }
 
 /// Settings live beside the EXE (portable); fall back to app data when that folder is read-only.
-fn pref_path(app: &AppHandle) -> PathBuf {
+pub fn pref_path() -> PathBuf {
     let name = "squeeze-studio.settings.json";
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
         let probe = dir.join(".squeeze-write-test");
@@ -709,12 +799,16 @@ fn pref_path(app: &AppHandle) -> PathBuf {
             return dir.join(name);
         }
     }
-    let dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir());
+    let dir = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("app.squeezestudio.desktop");
     let _ = std::fs::create_dir_all(&dir);
     dir.join(name)
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("compress") {
+        std::process::exit(cli::run(&args[1..]));
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol("squeeze", |ctx, request, responder| {
@@ -732,17 +826,17 @@ fn main() {
                 responder.respond(res.expect("valid response"));
             });
         })
-        .invoke_handler(tauri::generate_handler![ready, appearance, bootstrap, pick_files, pick_folder, import, paste_files, stash_paste, preview, process, cancel, remove, save, preferences, reveal])
+        .invoke_handler(tauri::generate_handler![ready, appearance, bootstrap, pick_files, pick_folder, import, paste_files, stash_paste, preview, process, cancel, remove, save, preferences, reveal, watch, shell_menu])
         .setup(|app| {
             let handle = app.handle().clone();
             let temp = std::env::temp_dir().join(format!("squeeze-studio-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&temp)?;
-            let pref_path = pref_path(&handle);
+            let pref_path = pref_path();
             let prefs: Value = std::fs::read_to_string(&pref_path).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
             let mica = windows_version::OsVersion::current().build >= 22000 && !std::env::args().any(|a| a == "--no-mica");
             let theme = prefs["theme"].as_str().unwrap_or("").to_string();
-            let lang = if prefs["language"] == "ar" { "ar" } else { "en" };
-            let boot = json!({"theme": theme, "language": lang, "mica": mica});
+            let lang = prefs["language"].as_str().filter(|l| LANGUAGES.contains(l)).unwrap_or("en");
+            let boot = json!({"theme": theme, "language": lang, "mica": mica, "accent": prefs["accent"], "reduceMotion": prefs["reduceMotion"]});
             let bridge = include_str!("bridge.js").replace("__BOOT__", &boot.to_string());
             app.manage(Arc::new(Studio { inner: Mutex::new(Inner { prefs, pref_path, ..Default::default() }), temp, mica, cancelled: AtomicBool::new(false), cancel: tokio::sync::Notify::new() }));
 

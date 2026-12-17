@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+PackageIdentifier: eslamoustafa.SqueezeStudio
+PackageVersion: 3.2.0
+PackageLocale: en-US
+Publisher: eslamoustafa
+PublisherUrl: https://github.com/eslamoustafa
+PackageName: Squeeze Studio
+PackageUrl: https://github.com/eslamoustafa/squeeze-studio
+License: GPL-3.0-or-later
+LicenseUrl: https://github.com/eslamoustafa/squeeze-studio/blob/main/LICENSE
+ShortDescription: Make images, PDFs and Photoshop files smaller without making them worse. Offline, in English and Arabic.
+Description: |-
+  Squeeze Studio is a fast, offline compressor for Windows. It saves WebP, MozJPEG, AVIF and optimized PNG,
+  shrinks PDFs by recompressing only the photos inside, and makes Photoshop files smaller without touching a layer.
+  It shows a before-and-after comparison and a similarity score, works in batches, and has a command line.
+Tags:
+- avif
+- compression
+- image
+- image-compressor
+- jpeg
+- pdf
+- photoshop
+- png
+- psd
+- webp
+ReleaseNotesUrl: https://github.com/eslamoustafa/squeeze-studio/releases/tag/v3.2.0
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0
