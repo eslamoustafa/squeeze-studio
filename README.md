@@ -4,13 +4,13 @@
 
 <p align="center">Make images, PDFs and Photoshop files smaller without making them worse.<br>A fast, private, offline compressor for Windows, in 15 languages.</p>
 
-<p align="center"><a href="../../releases/latest/download/SqueezeStudio.exe"><b>Download SqueezeStudio.exe</b></a> · 25 MB · Windows 10 and 11</p>
+<p align="center"><a href="../../releases/latest/download/SqueezeStudio.exe"><b>Download SqueezeStudio.exe</b></a> · 29 MB · Windows 10 and 11</p>
 
 ![Squeeze Studio comparing an original photo with its compressed version](docs/screenshots/compare-dark.png)
 
 **Squeeze Studio is a free, open-source app for Windows that makes your files smaller while keeping them looking the same.** Drop in photos, screenshots, PDFs or Photoshop documents, and each one is compressed the moment it arrives. You compare the original and the result side by side before you save anything, and your originals are never changed.
 
-Everything happens on your own computer. Nothing is uploaded, there's no account, and it works without an internet connection. It's a single 25 MB file: download it, run it, done.
+Everything happens on your own computer. Nothing is uploaded, there's no account, and it works without an internet connection. It's a single 29 MB file: download it, run it, done.
 
 ## What it does
 
