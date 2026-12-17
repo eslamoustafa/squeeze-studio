@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' http://squeeze.localhost data: blob:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Squeeze Studio</title>
+<script src="boot.js"></script>
+<link rel="preload" href="fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="studio.css"><script type="module" src="app.js"></script></head>
+<body>
+<div id="shell">
+  <aside class="sidebar" id="queuePanel" aria-label="Images">
+    <div class="sidebar-top drag">
+      <div class="brand" aria-label="Squeeze Studio"><span class="brand-mark" aria-hidden="true"><i></i></span><strong>Squeeze Studio</strong></div>
+    </div>
+    <div class="queue-heading">
+      <label class="select-all"><input id="selectAll" type="checkbox" aria-label="Select all images" checked><span data-t="yourImages">Images</span><span class="count" id="imageCount">0</span></label>
+      <div class="queue-tools">
+        <button class="icon-button small" id="compressSelected" data-tip="compressSelected" aria-label="Recompress selected" disabled><i class="ic" style="--i:url(icons/refresh-cw.svg)"></i></button>
+        <button class="icon-button small" id="clearAll" data-tip="clear" aria-label="Clear" disabled><i class="ic" style="--i:url(icons/trash-2.svg)"></i></button>
+      </div>
+    </div>
+    <div class="queue-empty" id="queueEmpty"><i class="ic" style="--i:url(icons/images.svg)"></i><p data-t="queueEmpty">Your batch starts here. Add your images or a folder.</p><div class="queue-keys"><span><kbd>Ctrl O</kbd><span data-t="addImages">Add images</span></span><span><kbd>Ctrl V</kbd><span data-t="paste">Paste image</span></span></div></div>
+    <ul class="queue-list" id="queueBody" aria-label="Images" tabindex="0"></ul>
+    <div class="batch-summary">
+      <div id="summaryText" class="summary-text"></div>
+      <div class="export-actions">
+        <button class="button" id="saveFolder" disabled><i class="ic" style="--i:url(icons/folder-open.svg)"></i><span data-t="saveToFolder">Save folder</span></button>
+        <button class="button" id="downloadZip" disabled><i class="ic" style="--i:url(icons/archive.svg)"></i><span data-t="saveZip">Save ZIP</span></button>
+      </div>
+      <button class="text-button" id="saveBeside" disabled><i class="ic" style="--i:url(icons/folder-output.svg)"></i><span data-t="saveBeside">Save next to originals</span></button>
+    </div>
+    <div class="progress-track" id="progressTrack" hidden><span id="progressFill"></span></div>
+  </aside>
+
+  <header class="toolbar drag">
+    <div class="caption"><span id="currentName"></span><small id="currentDimensions"></small></div>
+    <div class="toolbar-actions">
+      <button class="icon-button" id="addFolder" data-tip="addFolder" aria-label="Add folder"><i class="ic" style="--i:url(icons/folder-plus.svg)"></i></button>
+      <button class="button primary" id="addFiles"><i class="ic" style="--i:url(icons/plus.svg)"></i><span data-t="addImages">Add images</span></button>
+      <span class="toolbar-rule" aria-hidden="true"></span>
+      <button class="icon-button" id="themeBtn" data-tip="theme" aria-label="Switch theme"><i class="ic" style="--i:url(icons/moon.svg)"></i></button>
+      <button class="language-button" id="langBtn">العربية</button>
+      <button class="icon-button" id="helpBtn" data-tip="help" aria-label="Help"><i class="ic" style="--i:url(icons/help-circle.svg)"></i></button>
+    </div>
+  </header>
+
+  <section class="preview-panel" aria-label="Image preview">
+    <div class="image-stage" id="stage">
+      <div class="empty-state" id="emptyState">
+        <div class="drop-well">
+          <span class="well-icon"><i class="ic" style="--i:url(icons/images.svg)"></i></span>
+          <h2 data-t="dropTitle">Drop images here</h2>
+          <p data-t="dropFormats">JPEG, PNG, WebP, AVIF, HEIC, TIFF, GIF and SVG, up to 100 megapixels</p>
+          <div class="empty-actions"><button class="button primary" id="browse"><i class="ic" style="--i:url(icons/upload.svg)"></i><span data-t="browse">Choose images</span></button><button class="button glass" id="pasteBtn"><i class="ic" style="--i:url(icons/clipboard-paste.svg)"></i><span data-t="paste">Paste image</span><kbd>Ctrl V</kbd></button></div>
+        </div>
+      </div>
+      <div id="imageView" hidden><div id="imageMover"><div id="beforePane"><img id="beforeImage" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" draggable="false" alt="Original image"></div><div id="afterClip"><img id="afterImage" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" draggable="false" alt="Compressed image"></div></div><button id="wipeLine" aria-label="Drag comparison divider"><span><i class="ic" style="--i:url(icons/move-horizontal.svg)"></i></span></button><div class="image-label before" data-t="original">Original</div><div class="image-label after" data-t="compressed">Compressed</div><input type="range" min="0" max="100" value="50" id="wipeRange" aria-label="Before and after comparison"></div>
+      <div class="stage-hud" id="stageHud" hidden>
+        <div class="view-tabs" role="group" aria-label="Compare view"><button class="active" id="viewWipe" data-tip="wipe"><i class="ic" style="--i:url(icons/move-horizontal.svg)"></i><span data-t="compare">Compare</span></button><button id="viewSplit" data-tip="split"><i class="ic" style="--i:url(icons/columns-2.svg)"></i><span data-t="sideBySide">Side by side</span></button></div>
+        <span class="hud-rule" aria-hidden="true"></span>
+        <div class="zoom-controls"><button id="zoomOut" data-tip="zoomOut" aria-label="Zoom out"><i class="ic" style="--i:url(icons/zoom-out.svg)"></i></button><button id="zoomFit" class="zoom-value" data-t="fit">Fit</button><button id="zoomActual" class="zoom-value">100%</button><button id="zoomIn" data-tip="zoomIn" aria-label="Zoom in"><i class="ic" style="--i:url(icons/zoom-in.svg)"></i></button></div>
+        <span class="hud-rule" aria-hidden="true"></span>
+        <button id="fullscreenBtn" class="hud-button" data-tip="fullscreen" aria-label="Full screen"><i class="ic" style="--i:url(icons/maximize.svg)"></i></button>
+      </div>
+      <div class="drop-overlay" id="dropOverlay" hidden><i class="ic" style="--i:url(icons/images.svg)"></i><strong data-t="dropNow">Drop images to add them</strong></div>
+      <div class="stage-loading" id="stageLoading" hidden><span class="spinner"></span></div>
+    </div>
+    <div class="result-bar" id="resultBar">
+      <div class="figure"><span data-t="originalSize">Original size</span><strong id="originalSize">—</strong></div>
+      <div class="figure"><span data-t="newSize">New size</span><strong id="outputSize">—</strong></div>
+      <div class="meter-block">
+        <div class="meter-head"><strong id="savedSize">—</strong><span id="previewStatus" class="caption-status"></span></div>
+        <div class="byte-meter" id="byteMeter" aria-hidden="true"><span></span></div>
+      </div>
+      <button class="button primary save-button" id="saveCurrent" disabled><i class="ic" style="--i:url(icons/download.svg)"></i><span data-t="saveImage">Save image</span></button>
+    </div>
+    <div id="resultNotice" role="status" hidden><i class="ic" style="--i:url(icons/circle-alert.svg)"></i><span></span><button id="useWebP" class="text-button" data-t="useWebP">Use WebP</button></div>
+  </section>
+
+  <aside class="inspector" aria-label="Settings">
+    <div class="panel-title"><h2 data-t="settings">Settings</h2><button class="text-button" id="reset" data-t="reset">Reset</button></div>
+    <div class="settings-scroll" id="settingsScroll">
+      <div class="group">
+        <div class="row"><label for="preset" data-t="preset">Preset</label><select id="preset"><option value="balanced" data-t="balanced">Balanced</option><option value="quality" data-t="highQuality">High quality</option><option value="small" data-t="smallest">Smallest file</option><option value="lossless" data-t="pixelPerfect">Lossless</option><option value="web" data-t="webReady">Web, max 1920 px</option><option value="portfolio" data-t="presetPortfolio">Portfolio, 2560 px</option><option value="behance" data-t="presetBehance">Behance, 1400 px</option><option value="dribbble" data-t="presetDribbble">Dribbble, 1600 × 1200</option><option value="instagram" data-t="presetInstagram">Instagram, 1080 px</option><option value="under1mb" data-t="presetUnder1mb">Under 1 MB</option><option value="custom" data-t="custom">Custom settings</option></select></div>
+        <div class="row"><label for="format" data-t="outputFormat">Output format</label><select id="format"></select></div>
+        <div id="qualityField" class="row stacked"><div class="field-top"><label for="quality" data-t="quality">Quality</label><div class="quality-value"><input id="qualityNumber" type="number" min="1" max="100" value="82" aria-label="Quality value"></div></div><input type="range" id="quality" min="1" max="100" value="82"></div>
+        <label class="row toggle-row" id="losslessRow"><span data-t="lossless">Lossless</span><input id="lossless" type="checkbox" role="switch"><i></i></label>
+      </div>
+      <div class="preset-tools"><button class="text-button" id="savePreset"><i class="ic" style="--i:url(icons/plus.svg)"></i><span data-t="savePreset">Save preset</span></button><button class="text-button danger" id="deletePreset" hidden data-t="deletePreset">Delete preset</button></div>
+      <details id="resizeDetails"><summary><span><i class="ic chevron" style="--i:url(icons/chevron-right.svg)"></i><span data-t="resizeTransform">Resize & rotate</span></span><span class="section-badge" id="resizeBadge" data-t="original">Original</span></summary><div class="details-content group"><label class="check-row"><input id="resizeEnabled" type="checkbox"><span data-t="resize">Resize image</span></label><div class="two-fields"><div class="field"><label for="resizeWidth" data-t="width">Width (px)</label><input id="resizeWidth" type="number" min="1" max="16384" placeholder="Auto"></div><div class="field"><label for="resizeHeight" data-t="height">Height (px)</label><input id="resizeHeight" type="number" min="1" max="16384" placeholder="Auto"></div></div><label class="check-row"><input id="aspectLock" type="checkbox" checked><span data-t="keepRatio">Keep aspect ratio</span></label><label class="check-row"><input id="enlarge" type="checkbox"><span data-t="allowEnlarge">Allow upscaling</span></label><div class="field"><label for="kernel" data-t="resample">Resampling</label><select id="kernel"><option value="lanczos3">Lanczos 3</option><option value="lanczos2">Lanczos 2</option><option value="mitchell">Mitchell</option><option value="cubic">Bicubic</option><option value="nearest" data-t="nearest">Nearest (pixel art)</option></select></div><div class="transform-controls"><button class="button" id="rotateBtn"><i class="ic" style="--i:url(icons/rotate-cw.svg)"></i><span data-t="rotate">Rotate</span><span id="rotationValue" class="num">0°</span></button><button class="button" id="flipBtn" aria-pressed="false"><i class="ic" style="--i:url(icons/flip-horizontal.svg)"></i><span data-t="flip">Flip</span></button></div></div></details>
+      <details id="targetDetails"><summary><span><i class="ic chevron" style="--i:url(icons/chevron-right.svg)"></i><span data-t="targetSize">Size limit</span></span></summary><div class="details-content group"><label class="check-row"><input id="targetEnabled" type="checkbox"><span data-t="fitTarget">Find quality for a size limit</span></label><div class="input-with-unit"><input id="targetKB" type="number" min="1" max="150000" value="200" aria-label="Target kilobytes"><span>KB</span></div></div></details>
+      <details id="colorDetails"><summary><span><i class="ic chevron" style="--i:url(icons/chevron-right.svg)"></i><span data-t="colorOptions">Colors</span></span></summary><div class="details-content group"><label class="check-row"><input id="quantize" type="checkbox"><span data-t="reduceColors">Reduce color palette</span></label><div class="two-fields"><div class="field"><label for="colors" data-t="colors">Colors</label><input id="colors" type="number" min="2" max="256" value="256"></div><div class="field"><label for="dither" data-t="dither">Dithering</label><input id="dither" type="number" min="0" max="1" step="0.1" value="1"></div></div><label class="check-row"><input id="grayscale" type="checkbox"><span data-t="grayscale">Convert to grayscale</span></label><div class="field"><label for="background" data-t="background">Background for JPEG / BMP</label><input id="background" type="color" value="#ffffff"></div><div class="field"><label for="subsampling" data-t="subsampling">Chroma sampling</label><select id="subsampling"><option value="420" data-t="chromaDefault">4:2:0, smaller photos</option><option value="444" data-t="chromaFull">4:4:4, sharper color</option></select></div></div></details>
+      <details id="advancedDetails"><summary><span><i class="ic chevron" style="--i:url(icons/chevron-right.svg)"></i><span data-t="advanced">Advanced</span></span></summary><div class="details-content group"><div id="advancedFields"></div></div></details>
+      <details id="batchDetails"><summary><span><i class="ic chevron" style="--i:url(icons/chevron-right.svg)"></i><span data-t="batchOptions">Export</span></span></summary><div class="details-content group"><label class="check-row"><input id="firstFrame" type="checkbox"><span data-t="firstFrame">Animated images: first frame only</span></label><small data-t="animationHint">Animation is not preserved. Leave off to skip animated files.</small><div class="field"><label for="suffix" data-t="filenameSuffix">Filename suffix</label><input id="suffix" type="text" value="-squeezed" maxlength="40"></div></div></details>
+    </div>
+    <div class="compress-area"><button class="button compress-button" id="compressAll" disabled><i class="ic" style="--i:url(icons/refresh-cw.svg)"></i><span data-t="compressImages">Recompress</span></button><button class="button" id="cancelBtn" hidden><i class="ic" style="--i:url(icons/square.svg)"></i><span data-t="stop">Stop processing</span></button></div>
+  </aside>
+</div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="helpDialog"><button id="closeHelp" class="dialog-close icon-button" aria-label="Close"><i class="ic" style="--i:url(icons/x.svg)"></i></button><div class="dialog-head"><span class="brand-mark large" aria-hidden="true"><i></i></span><div><h2>Squeeze Studio</h2><small id="versionLabel"></small></div></div><p data-t="aboutText">Images compress automatically after import.</p><div class="help-grid"><div><kbd>Ctrl O</kbd><span data-t="addImages">Add images</span></div><div><kbd>Ctrl V</kbd><span data-t="paste">Paste image</span></div><div><kbd>Ctrl Enter</kbd><span data-t="compressImages">Recompress</span></div><div><kbd>Ctrl S</kbd><span data-t="saveImage">Save image</span></div><div><kbd>← →</kbd><span data-t="switchImages">Previous / next image</span></div><div><kbd>Delete</kbd><span data-t="removeImage">Remove image</span></div><div><kbd data-t="doubleClick">Double-click</kbd><span data-t="zoomToggle">Fit / 100%</span></div><div><kbd>F</kbd><span data-t="fullscreen">Full screen</span></div></div><p data-t="qualityHelp">Lossless preserves decoded pixels.</p><p data-t="codecHelp">JPEG XL has limited support in other apps.</p><p class="help-small" data-t="safeHelp">Originals are never overwritten.</p></dialog>
+<dialog id="presetDialog"><h2 data-t="savePreset">Save preset</h2><label class="field"><span data-t="presetName">Preset name</span><input type="text" id="presetName" maxlength="60"></label><div class="dialog-actions"><button class="button" id="cancelPreset" data-t="cancel">Cancel</button><button class="button primary" id="confirmPreset" data-t="save">Save</button></div></dialog>
+</body></html>

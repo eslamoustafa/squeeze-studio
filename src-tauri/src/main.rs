@@ -1,0 +1,803 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod engine;
+
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+
+type R<T> = Result<T, String>;
+const IMAGE_BASE: &str = "http://squeeze.localhost";
+const VALID: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "jxl", "bmp", "tif", "tiff", "gif", "svg"];
+const BROWSER_READABLE: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "bmp"];
+
+struct Item {
+    id: String,
+    name: String,
+    path: PathBuf,
+    source: Option<PathBuf>,
+    meta: Value,
+    status: &'static str,
+    result: Value,
+    error: Option<String>,
+    screen: Option<Option<PathBuf>>,
+    original: Option<PathBuf>,
+    output: Option<PathBuf>,
+    output_screen: Option<PathBuf>,
+}
+
+impl Item {
+    fn serial(&self) -> Value {
+        let mut v = self.meta.clone();
+        v["id"] = json!(self.id);
+        v["name"] = json!(self.name);
+        v["status"] = json!(self.status);
+        v["result"] = self.result.clone();
+        v["error"] = json!(self.error);
+        v
+    }
+}
+
+#[derive(Default)]
+struct Inner {
+    items: Vec<Item>,
+    prefs: Value,
+    pref_path: PathBuf,
+    active: bool,
+    last_saved: Option<PathBuf>,
+    paste_count: u32,
+}
+
+struct Studio {
+    inner: Mutex<Inner>,
+    temp: PathBuf,
+    mica: bool,
+    cancelled: AtomicBool,
+    cancel: tokio::sync::Notify,
+}
+
+impl Studio {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn ar(&self) -> bool {
+        self.lock().prefs["language"] == "ar"
+    }
+}
+
+fn emit(app: &AppHandle, event: Value) {
+    let _ = app.emit("studio-event", event);
+}
+fn emit_item(app: &AppHandle, st: &Studio, id: &str) {
+    let v = st.lock().items.iter().find(|i| i.id == id).map(Item::serial);
+    if let Some(item) = v {
+        emit(app, json!({"type": "item", "item": item}));
+    }
+}
+fn window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window("main")
+}
+fn ext_of(p: &Path) -> String {
+    p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
+}
+
+pub fn safe_name(name: &str) -> String {
+    let mut n: String = name.chars().map(|c| if "<>:\"/\\|?*".contains(c) || (c as u32) < 32 { '_' } else { c }).collect();
+    n = n.trim_start_matches('.').trim_end_matches(['.', ' ']).chars().take(180).collect();
+    if n.is_empty() {
+        n = "image".into();
+    }
+    let stem = n.split(['.', ' ']).next().unwrap_or("").to_ascii_lowercase();
+    let reserved = ["con", "prn", "aux", "nul"].contains(&stem.as_str())
+        || ((stem.starts_with("com") || stem.starts_with("lpt")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit() && stem.as_bytes()[3] != b'0');
+    if reserved {
+        n.insert(0, '_');
+    }
+    n
+}
+
+/// Exclusive creation: never overwrites an original or an earlier result.
+fn write_unique(dir: &Path, name: &str, data: &[u8]) -> R<PathBuf> {
+    use std::io::Write;
+    let safe = safe_name(name);
+    let (stem, ext) = match safe.rfind('.') {
+        Some(i) if i > 0 => (&safe[..i], &safe[i..]),
+        _ => (safe.as_str(), ""),
+    };
+    for i in 0..10_000 {
+        let dest = dir.join(if i == 0 { safe.clone() } else { format!("{stem} ({i}){ext}") });
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&dest) {
+            Ok(mut f) => {
+                f.write_all(data).map_err(|e| e.to_string())?;
+                return Ok(dest);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("Too many duplicate filenames. Choose another folder.".into())
+}
+
+// ---------- dialogs (with a file-driven hook for the end-to-end test) ----------
+
+fn test_dialog(key: &str) -> Option<Value> {
+    let file = std::env::var("SQUEEZE_TEST_DIALOG").ok()?;
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+    Some(v[key].clone())
+}
+
+async fn pick(app: &AppHandle, folder: bool, multiple: bool) -> Option<Vec<PathBuf>> {
+    if let Some(v) = test_dialog("open") {
+        return v.as_array().map(|a| a.iter().filter_map(|p| p.as_str().map(PathBuf::from)).collect());
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut d = app.dialog().file();
+        if let Some(w) = window(&app) {
+            d = d.set_parent(&w);
+        }
+        let to_paths = |v: Vec<tauri_plugin_dialog::FilePath>| v.into_iter().filter_map(|p| p.into_path().ok()).collect();
+        if folder {
+            d.blocking_pick_folder().and_then(|p| p.into_path().ok()).map(|p| vec![p])
+        } else if multiple {
+            d.add_filter("Images", VALID).blocking_pick_files().map(to_paths)
+        } else {
+            None
+        }
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+async fn save_dialog(app: &AppHandle, default: String, ext: String) -> Option<PathBuf> {
+    if let Some(v) = test_dialog("save") {
+        return v.as_str().map(PathBuf::from);
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut d = app.dialog().file().set_file_name(default).add_filter(ext.to_uppercase(), &[ext.as_str()]);
+        if let Some(w) = window(&app) {
+            d = d.set_parent(&w);
+        }
+        d.blocking_save_file().and_then(|p| p.into_path().ok())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+// ---------- importing ----------
+
+async fn add_paths(app: &AppHandle, st: &Arc<Studio>, paths: Vec<PathBuf>) -> R<Value> {
+    if st.lock().active {
+        return Err("Wait for compression to finish before adding images.".into());
+    }
+    if paths.len() > 2000 {
+        return Err("Choose up to 2000 files at a time.".into());
+    }
+    let (mut output, mut errors) = (vec![], vec![]);
+    let mut queue: std::collections::VecDeque<PathBuf> = paths.into();
+    while let Some(p) = queue.pop_front() {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let res: R<Option<Value>> = async {
+            let md = std::fs::symlink_metadata(&p).map_err(|e| e.to_string())?;
+            if md.file_type().is_symlink() {
+                return Ok(None);
+            }
+            if md.is_dir() {
+                for entry in std::fs::read_dir(&p).map_err(|e| e.to_string())?.flatten() {
+                    queue.push_back(entry.path());
+                }
+                if queue.len() > 10_000 {
+                    return Err("Folder contains too many files.".into());
+                }
+                return Ok(None);
+            }
+            if !md.is_file() || !VALID.contains(&ext_of(&p).as_str()) {
+                return Ok(None);
+            }
+            {
+                let inner = st.lock();
+                if inner.items.len() >= 2000 {
+                    return Err("Queue limit is 2000 images.".into());
+                }
+                if inner.items.iter().any(|i| i.source.as_deref() == Some(p.as_path())) {
+                    return Ok(None);
+                }
+            }
+            if md.len() as usize > engine::MAX_FILE {
+                return Err("Image file is too large (150 MB maximum).".into());
+            }
+            let id = uuid::Uuid::new_v4().to_string();
+            let snapshot = st.temp.join(format!("{id}-input.{}", ext_of(&p)));
+            std::fs::copy(&p, &snapshot).map_err(|e| e.to_string())?;
+            let snap = snapshot.clone();
+            let meta = tauri::async_runtime::spawn_blocking(move || std::fs::read(&snap).map_err(|e| e.to_string()).and_then(|b| engine::inspect(&b)))
+                .await
+                .map_err(|e| e.to_string())?;
+            let meta = match meta {
+                Ok(m) => m,
+                Err(e) => {
+                    let _ = std::fs::remove_file(&snapshot);
+                    return Err(e);
+                }
+            };
+            let pasted = p.starts_with(&st.temp);
+            let item = Item { id, name: name.clone(), path: snapshot, source: (!pasted).then(|| p.clone()), meta, status: "ready", result: Value::Null, error: None, screen: None, original: None, output: None, output_screen: None };
+            let v = item.serial();
+            st.lock().items.push(item);
+            emit(app, json!({"type": "imported", "item": v}));
+            Ok(Some(v))
+        }
+        .await;
+        match res {
+            Ok(Some(v)) => output.push(v),
+            Ok(None) => {}
+            Err(e) => {
+                emit(app, json!({"type": "import-error", "name": name, "error": e}));
+                errors.push(json!({"name": name, "error": e}));
+            }
+        }
+    }
+    emit(app, json!({"type": "import-complete"}));
+    Ok(json!({"items": output, "errors": errors}))
+}
+
+#[tauri::command]
+async fn import(app: AppHandle, st: State<'_, Arc<Studio>>, paths: Vec<String>) -> R<Value> {
+    add_paths(&app, &st, paths.into_iter().take(2000).map(PathBuf::from).collect()).await
+}
+
+#[tauri::command]
+async fn pick_files(app: AppHandle, st: State<'_, Arc<Studio>>) -> R<Value> {
+    match pick(&app, false, true).await {
+        Some(p) => add_paths(&app, &st, p).await,
+        None => Ok(json!({"cancelled": true})),
+    }
+}
+
+#[tauri::command]
+async fn pick_folder(app: AppHandle, st: State<'_, Arc<Studio>>) -> R<Value> {
+    match pick(&app, true, false).await {
+        Some(p) => add_paths(&app, &st, p).await,
+        None => Ok(json!({"cancelled": true})),
+    }
+}
+
+/// Files copied in Explorer keep their real path, so Save beside still works for them.
+#[tauri::command]
+async fn paste_files(app: AppHandle, st: State<'_, Arc<Studio>>, names: Vec<String>) -> R<Value> {
+    let listed: Vec<PathBuf> = clipboard_win::get_clipboard(clipboard_win::formats::FileList).unwrap_or_default().into_iter().map(PathBuf::from).collect();
+    let matches = !names.is_empty() && names.iter().all(|n| listed.iter().any(|p| p.file_name().is_some_and(|f| f.to_string_lossy() == *n)));
+    if !matches {
+        return Ok(json!({"none": true}));
+    }
+    add_paths(&app, &st, listed).await
+}
+
+#[tauri::command]
+fn stash_paste(st: State<'_, Arc<Studio>>, request: tauri::ipc::Request<'_>) -> R<String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("No image data.".into()) };
+    let ext = match request.headers().get("x-type").and_then(|v| v.to_str().ok()) {
+        Some("image/png") => "png",
+        Some("image/jpeg") => "jpg",
+        Some("image/webp") => "webp",
+        Some("image/gif") => "gif",
+        Some("image/bmp") => "bmp",
+        _ => return Err("Unsupported clipboard image.".into()),
+    };
+    if bytes.len() > engine::MAX_FILE {
+        return Err("Image file is too large (150 MB maximum).".into());
+    }
+    let n = {
+        let mut inner = st.lock();
+        inner.paste_count += 1;
+        inner.paste_count
+    };
+    let path = st.temp.join(format!("Pasted image {n}.{ext}"));
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+// ---------- previews ----------
+
+fn screen_scale(meta: &Value, has: bool) -> f64 {
+    if !has {
+        return 1.0;
+    }
+    let m = meta["width"].as_f64().unwrap_or(1.0).max(meta["height"].as_f64().unwrap_or(1.0));
+    (engine::SCREEN as f64 / m).min(1.0)
+}
+
+#[tauri::command]
+async fn preview(st: State<'_, Arc<Studio>>, id: String) -> R<Value> {
+    let (path, cached, meta) = {
+        let inner = st.lock();
+        let i = inner.items.iter().find(|i| i.id == id).ok_or("Image was removed.")?;
+        (i.path.clone(), i.screen.clone(), i.meta.clone())
+    };
+    let screen = match cached {
+        Some(s) => s,
+        None => {
+            let temp = st.temp.join(format!("{id}-screen.png"));
+            let s = tauri::async_runtime::spawn_blocking(move || -> R<Option<PathBuf>> {
+                let b = std::fs::read(&path).map_err(|e| e.to_string())?;
+                Ok(match engine::screen_preview(&b)? {
+                    Some(png) => {
+                        std::fs::write(&temp, png).map_err(|e| e.to_string())?;
+                        Some(temp)
+                    }
+                    None => None,
+                })
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            if let Some(i) = st.lock().items.iter_mut().find(|i| i.id == id) {
+                i.screen = Some(s.clone());
+            }
+            s
+        }
+    };
+    let base = format!("{IMAGE_BASE}/{id}");
+    Ok(json!({"url": format!("{base}/{}", if screen.is_some() { "original-screen" } else { "original" }), "full": format!("{base}/original"), "screenScale": screen_scale(&meta, screen.is_some())}))
+}
+
+/// Resolves an image URL to a file, rendering a PNG for originals the window can't show.
+fn resolve_image(st: &Studio, id: &str, kind: &str) -> Option<PathBuf> {
+    let (path, original, screen, output, output_screen) = {
+        let inner = st.lock();
+        let i = inner.items.iter().find(|i| i.id == id)?;
+        (i.path.clone(), i.original.clone(), i.screen.clone().flatten(), i.output.clone(), i.output_screen.clone())
+    };
+    match kind {
+        "original-screen" => screen,
+        "output-screen" => output_screen,
+        "output" => output,
+        "original" if BROWSER_READABLE.contains(&ext_of(&path).as_str()) => Some(path),
+        "original" => original.or_else(|| {
+            let png = engine::full_preview(&std::fs::read(&path).ok()?).ok()?;
+            let dest = st.temp.join(format!("{id}-original.png"));
+            std::fs::write(&dest, png).ok()?;
+            if let Some(i) = st.lock().items.iter_mut().find(|i| i.id == id) {
+                i.original = Some(dest.clone());
+            }
+            Some(dest)
+        }),
+        _ => None,
+    }
+}
+
+fn mime(p: &Path) -> &'static str {
+    match ext_of(p).as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        _ => "application/octet-stream",
+    }
+}
+
+// ---------- compression ----------
+
+#[tauri::command]
+async fn process(app: AppHandle, st: State<'_, Arc<Studio>>, ids: Vec<String>, options: Value) -> R<Value> {
+    let st: Arc<Studio> = st.inner().clone();
+    {
+        let mut inner = st.lock();
+        if inner.active {
+            return Err("Compression is already running.".into());
+        }
+        if ids.len() > 2000 || !options.is_object() {
+            return Err("Invalid compression request.".into());
+        }
+        inner.active = true;
+    }
+    st.cancelled.store(false, Ordering::SeqCst);
+    let jobs: Vec<String> = {
+        let mut inner = st.lock();
+        let mut jobs = vec![];
+        for id in &ids {
+            if let Some(i) = inner.items.iter_mut().find(|i| &i.id == id) {
+                i.status = "queued";
+                i.result = Value::Null;
+                i.error = None;
+                jobs.push(id.clone());
+            }
+        }
+        jobs
+    };
+    for id in &jobs {
+        emit_item(&app, &st, id);
+    }
+    let total = jobs.len();
+    let (next, done) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let options = Arc::new(options);
+    let worker = || {
+        let (app, st, jobs, next, done, options) = (app.clone(), st.clone(), jobs.clone(), next.clone(), done.clone(), options.clone());
+        async move {
+            loop {
+                let n = next.fetch_add(1, Ordering::SeqCst);
+                let Some(id) = jobs.get(n).cloned() else { break };
+                process_one(&app, &st, &id, &options).await;
+                let d = done.fetch_add(1, Ordering::SeqCst) + 1;
+                emit_item(&app, &st, &id);
+                emit(&app, json!({"type": "progress", "done": d, "total": total}));
+                if let Some(w) = window(&app) {
+                    let _ = w.set_progress_bar(tauri::window::ProgressBarState { status: Some(tauri::window::ProgressBarStatus::Normal), progress: Some((d * 100 / total.max(1)) as u64) });
+                }
+            }
+        }
+    };
+    // Two at a time: each encoder already uses several cores.
+    tokio::join!(worker(), worker());
+    let cancelled = st.cancelled.load(Ordering::SeqCst);
+    let done = done.load(Ordering::SeqCst);
+    st.lock().active = false;
+    if let Some(w) = window(&app) {
+        let _ = w.set_progress_bar(tauri::window::ProgressBarState { status: Some(tauri::window::ProgressBarStatus::None), progress: None });
+        if !w.is_focused().unwrap_or(true) && total > 1 {
+            let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
+        }
+    }
+    emit(&app, json!({"type": "complete", "cancelled": cancelled, "done": done, "total": total}));
+    Ok(json!({"cancelled": cancelled, "done": done}))
+}
+
+async fn process_one(app: &AppHandle, st: &Arc<Studio>, id: &str, options: &Arc<Value>) {
+    let set = |status: &'static str, result: Option<Value>, error: Option<String>, files: Option<(PathBuf, Option<PathBuf>)>| {
+        if let Some(i) = st.lock().items.iter_mut().find(|i| i.id == id) {
+            i.status = status;
+            if let Some(r) = result {
+                i.result = r;
+            }
+            i.error = error;
+            if let Some((out, screen)) = files {
+                i.output = Some(out);
+                i.output_screen = screen;
+            }
+        }
+    };
+    let notified = st.cancel.notified();
+    tokio::pin!(notified);
+    notified.as_mut().enable();
+    let path = match st.lock().items.iter().find(|i| i.id == id) {
+        Some(i) => i.path.clone(),
+        None => return,
+    };
+    if st.cancelled.load(Ordering::SeqCst) {
+        return set("ready", None, None, None);
+    }
+    set("processing", None, None, None);
+    emit_item(app, st, id);
+    let opts = options.clone();
+    let job = tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| engine::compress(&b, &opts)));
+    // Cancel answers at once; an encode already running finishes in the background and is dropped.
+    let r = tokio::select! {
+        r = job => r.map_err(|e| e.to_string()).and_then(|r| r),
+        _ = &mut notified => return set("ready", None, None, None),
+    };
+    if st.cancelled.load(Ordering::SeqCst) {
+        return set("ready", None, None, None);
+    }
+    match r {
+        Ok(out) => {
+            let ext = out.info["extension"].as_str().unwrap_or("bin").to_string();
+            let dest = st.temp.join(format!("{id}.{ext}"));
+            let screen = out.screen.as_ref().map(|_| st.temp.join(format!("{id}-output-screen.png")));
+            let written = std::fs::write(&dest, &out.buffer).and_then(|_| match (&screen, &out.screen) {
+                (Some(p), Some(b)) => std::fs::write(p, b),
+                _ => Ok(()),
+            });
+            if let Err(e) = written {
+                return set("error", None, Some(e.to_string()), None);
+            }
+            let name = st.lock().items.iter().find(|i| i.id == id).map(|i| i.name.clone()).unwrap_or_default();
+            let stem = Path::new(&name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let mut result = out.info.clone();
+            let base = format!("{IMAGE_BASE}/{id}");
+            result["url"] = json!(format!("{base}/{}", if screen.is_some() { "output-screen" } else { "output" }));
+            result["full"] = json!(format!("{base}/output"));
+            result["screenScale"] = json!(screen_scale(&out.info, screen.is_some()));
+            result["filename"] = json!(safe_name(&format!("{stem}-squeezed.{ext}")));
+            set("done", Some(result), None, Some((dest, screen)));
+        }
+        Err(e) => set("error", None, Some(e), None),
+    }
+}
+
+#[tauri::command]
+fn cancel(st: State<'_, Arc<Studio>>) -> Value {
+    if st.lock().active {
+        st.cancelled.store(true, Ordering::SeqCst);
+        st.cancel.notify_waiters();
+    }
+    json!({"ok": true})
+}
+
+#[tauri::command]
+fn remove(st: State<'_, Arc<Studio>>, ids: Vec<String>) -> R<Value> {
+    let mut inner = st.lock();
+    if inner.active {
+        return Err("Stop processing before removing images.".into());
+    }
+    inner.items.retain(|i| {
+        if !ids.contains(&i.id) {
+            return true;
+        }
+        for p in [Some(&i.path), i.original.as_ref(), i.screen.as_ref().and_then(|s| s.as_ref()), i.output.as_ref(), i.output_screen.as_ref()].into_iter().flatten() {
+            let _ = std::fs::remove_file(p);
+        }
+        false
+    });
+    Ok(json!({"ok": true}))
+}
+
+// ---------- saving ----------
+
+#[tauri::command]
+async fn save(app: AppHandle, st: State<'_, Arc<Studio>>, kind: String, ids: Vec<String>, suffix: Option<String>) -> R<Value> {
+    if !["single", "folder", "zip", "beside"].contains(&kind.as_str()) {
+        return Err("Unknown export type.".into());
+    }
+    let suffix: String = suffix.unwrap_or_else(|| "-squeezed".into()).chars().map(|c| if "<>:\"/\\|?*".contains(c) || (c as u32) < 32 { '_' } else { c }).take(40).collect();
+    let chosen: Vec<(String, PathBuf, Option<PathBuf>, String, u64)> = {
+        let inner = st.lock();
+        if inner.active {
+            return Err("Wait until processing finishes before exporting.".into());
+        }
+        ids.iter()
+            .filter_map(|id| inner.items.iter().find(|i| &i.id == id))
+            .filter_map(|i| {
+                let out = i.output.clone()?;
+                let ext = i.result["extension"].as_str()?.to_string();
+                let stem = Path::new(&i.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                Some((safe_name(&format!("{stem}{suffix}.{ext}")), out, i.source.clone(), ext, i.result["bytes"].as_u64().unwrap_or(0)))
+            })
+            .collect()
+    };
+    if chosen.is_empty() {
+        return Err("Compress an image before saving.".into());
+    }
+    let read = |p: &Path| std::fs::read(p).map_err(|e| e.to_string());
+    let remember = |p: &PathBuf| st.lock().last_saved = Some(p.clone());
+    match kind.as_str() {
+        "beside" => {
+            let (mut count, mut skipped, mut last) = (0, 0, None);
+            for (name, out, source, ..) in &chosen {
+                let Some(dir) = source.as_ref().and_then(|s| s.parent()) else {
+                    skipped += 1;
+                    continue;
+                };
+                last = Some(write_unique(dir, name, &read(out)?)?);
+                count += 1;
+            }
+            let Some(last) = last else {
+                return Err(if st.ar() { "الصور الملصقة ليس لها مجلد أصلي. استخدم حفظ في مجلد." } else { "Pasted images have no original folder. Use Save folder." }.into());
+            };
+            remember(&last);
+            Ok(json!({"count": count, "skipped": skipped, "path": last}))
+        }
+        "folder" => {
+            let Some(dir) = pick(&app, true, false).await.and_then(|v| v.into_iter().next()) else { return Ok(json!({"cancelled": true})) };
+            let mut last = None;
+            for (name, out, ..) in &chosen {
+                last = Some(write_unique(&dir, name, &read(out)?)?);
+            }
+            if let Some(l) = &last {
+                remember(l);
+            }
+            Ok(json!({"count": chosen.len(), "path": dir}))
+        }
+        _ => {
+            let zip = kind == "zip";
+            let ext = if zip { "zip".to_string() } else { chosen[0].3.clone() };
+            let default = if zip { "Squeeze-Studio-results.zip".to_string() } else { chosen[0].0.clone() };
+            if zip && chosen.iter().map(|c| c.4).sum::<u64>() > 128 * 1024 * 1024 {
+                return Err("ZIP export is limited to 128 MB. Use Save to folder for larger batches.".into());
+            }
+            let Some(target) = save_dialog(&app, default, ext).await else { return Ok(json!({"cancelled": true})) };
+            let content = if zip {
+                use std::io::Write;
+                let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+                let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+                let mut names = std::collections::HashSet::new();
+                for (name, out, ..) in &chosen {
+                    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+                    let mut unique = name.clone();
+                    let mut n = 1;
+                    while !names.insert(unique.to_lowercase()) {
+                        unique = format!("{stem} ({n}).{ext}");
+                        n += 1;
+                    }
+                    w.start_file(unique, opts).map_err(|e| e.to_string())?;
+                    w.write_all(&read(out)?).map_err(|e| e.to_string())?;
+                }
+                w.finish().map_err(|e| e.to_string())?.into_inner()
+            } else {
+                read(&chosen[0].1)?
+            };
+            let dir = target.parent().ok_or("Choose a folder.")?;
+            let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let saved = write_unique(dir, &name, &content)?;
+            remember(&saved);
+            Ok(json!({"count": if zip { chosen.len() } else { 1 }, "path": saved}))
+        }
+    }
+}
+
+#[tauri::command]
+fn reveal(st: State<'_, Arc<Studio>>) -> Value {
+    if let Some(p) = st.lock().last_saved.clone() {
+        let _ = std::process::Command::new("explorer").arg("/select,").arg(p).spawn();
+    }
+    json!({"ok": true})
+}
+
+// ---------- window and preferences ----------
+
+#[tauri::command]
+fn ready(app: AppHandle) -> Value {
+    if let Some(w) = window(&app) {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    json!({"ok": true})
+}
+
+fn theme_of(t: &str) -> Option<tauri::Theme> {
+    match t {
+        "dark" => Some(tauri::Theme::Dark),
+        "light" => Some(tauri::Theme::Light),
+        _ => None,
+    }
+}
+fn solid(dark: bool) -> tauri::window::Color {
+    if dark { tauri::window::Color(0x1e, 0x1e, 0x20, 255) } else { tauri::window::Color(0xec, 0xec, 0xee, 255) }
+}
+
+#[tauri::command]
+fn appearance(app: AppHandle, st: State<'_, Arc<Studio>>, theme: String) -> R<Value> {
+    let t = theme_of(&theme).ok_or("Unknown theme.")?;
+    if let Some(w) = window(&app) {
+        let _ = w.set_theme(Some(t));
+        if !st.mica {
+            let _ = w.set_background_color(Some(solid(t == tauri::Theme::Dark)));
+        }
+    }
+    Ok(json!({"ok": true}))
+}
+
+#[tauri::command]
+fn bootstrap(app: AppHandle, st: State<'_, Arc<Studio>>) -> Value {
+    let inner = st.lock();
+    json!({"prefs": inner.prefs, "formats": engine::formats(), "version": app.package_info().version.to_string(), "portable": true, "items": inner.items.iter().map(Item::serial).collect::<Vec<_>>()})
+}
+
+#[tauri::command]
+fn preferences(st: State<'_, Arc<Studio>>, prefs: Value) -> Value {
+    let mut inner = st.lock();
+    if let Some(l) = prefs["language"].as_str().filter(|l| ["en", "ar"].contains(l)) {
+        inner.prefs["language"] = json!(l);
+    }
+    if let Some(t) = prefs["theme"].as_str().filter(|t| ["light", "dark"].contains(t)) {
+        inner.prefs["theme"] = json!(t);
+    }
+    if prefs["settings"].is_object() {
+        inner.prefs["settings"] = prefs["settings"].clone();
+    }
+    if let Some(p) = prefs["presets"].as_array() {
+        inner.prefs["presets"] = json!(p.iter().take(30).collect::<Vec<_>>());
+    }
+    match std::fs::write(&inner.pref_path, serde_json::to_string_pretty(&inner.prefs).unwrap_or_default()) {
+        Ok(_) => json!({"ok": true}),
+        Err(e) => json!({"error": format!("Preferences could not be saved: {e}")}),
+    }
+}
+
+/// Settings live beside the EXE (portable); fall back to app data when that folder is read-only.
+fn pref_path(app: &AppHandle) -> PathBuf {
+    let name = "squeeze-studio.settings.json";
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+        let probe = dir.join(".squeeze-write-test");
+        if std::fs::write(&probe, b"").is_ok() {
+            let _ = std::fs::remove_file(probe);
+            return dir.join(name);
+        }
+    }
+    let dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir());
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join(name)
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol("squeeze", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            let path = request.uri().path().to_string();
+            std::thread::spawn(move || {
+                let st = app.state::<Arc<Studio>>();
+                let mut parts = path.trim_start_matches('/').splitn(2, '/');
+                let (id, kind) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+                let file = resolve_image(&st, id, kind);
+                let res = match file.as_ref().and_then(|f| std::fs::read(f).ok().map(|b| (f, b))) {
+                    Some((f, body)) => tauri::http::Response::builder().header("content-type", mime(f)).header("cache-control", "no-store").body(body),
+                    None => tauri::http::Response::builder().status(404).body(b"Not found".to_vec()),
+                };
+                responder.respond(res.expect("valid response"));
+            });
+        })
+        .invoke_handler(tauri::generate_handler![ready, appearance, bootstrap, pick_files, pick_folder, import, paste_files, stash_paste, preview, process, cancel, remove, save, preferences, reveal])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let temp = std::env::temp_dir().join(format!("squeeze-studio-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&temp)?;
+            let pref_path = pref_path(&handle);
+            let prefs: Value = std::fs::read_to_string(&pref_path).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
+            let mica = windows_version::OsVersion::current().build >= 22000 && !std::env::args().any(|a| a == "--no-mica");
+            let theme = prefs["theme"].as_str().unwrap_or("").to_string();
+            let lang = if prefs["language"] == "ar" { "ar" } else { "en" };
+            let boot = json!({"theme": theme, "language": lang, "mica": mica});
+            let bridge = include_str!("bridge.js").replace("__BOOT__", &boot.to_string());
+            app.manage(Arc::new(Studio { inner: Mutex::new(Inner { prefs, pref_path, ..Default::default() }), temp, mica, cancelled: AtomicBool::new(false), cancel: tokio::sync::Notify::new() }));
+
+            let mut b = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+                .title("Squeeze Studio")
+                .inner_size(1440.0, 900.0)
+                .min_inner_size(1024.0, 680.0)
+                .center()
+                .visible(false)
+                .decorations(false)
+                .initialization_script(&bridge)
+                .theme(theme_of(&theme));
+            if mica {
+                b = b.transparent(true).effects(tauri::utils::config::WindowEffectsConfig { effects: vec![tauri::window::Effect::Mica], ..Default::default() });
+            } else {
+                b = b.background_color(solid(theme == "dark"));
+            }
+            b.build()?;
+            // Show anyway if the page never reports ready.
+            let late = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+                if let Some(w) = window(&late) {
+                    if !w.is_visible().unwrap_or(true) {
+                        let _ = w.show();
+                    }
+                }
+            });
+            Ok(())
+        })
+        .on_window_event(|w, e| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                let app = w.app_handle().clone();
+                let st = app.state::<Arc<Studio>>();
+                if !st.lock().active {
+                    return;
+                }
+                api.prevent_close();
+                let ar = st.ar();
+                let (msg, keep, close) = if ar { ("ضغط الصور ما زال يعمل. إغلاق البرنامج؟", "متابعة الضغط", "إغلاق البرنامج") } else { ("Images are still processing. Close the app?", "Keep processing", "Close app") };
+                std::thread::spawn(move || {
+                    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
+                    let keep_going = app.dialog().message(msg).kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancelCustom(keep.into(), close.into())).blocking_show();
+                    if !keep_going {
+                        if let Some(w) = window(&app) {
+                            let _ = w.destroy();
+                        }
+                    }
+                });
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("Squeeze Studio failed to start")
+        .run(|app, e| {
+            if let tauri::RunEvent::Exit = e {
+                let _ = std::fs::remove_dir_all(&app.state::<Arc<Studio>>().temp);
+            }
+        });
+}

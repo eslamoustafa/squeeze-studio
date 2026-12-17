@@ -1,0 +1,44 @@
+[package]
+name = "squeeze-studio"
+version = "3.0.0"
+description = "Make images smaller without making them worse"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "macros", "rt", "time"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "rayon"] }
+webp = "0.3"
+libwebp-sys = "0.9"
+mozjpeg = "0.10"
+ravif = "0.13"
+oxipng = { version = "10", default-features = false, features = ["parallel"] }
+imagequant = { version = "4", default-features = false, features = ["threads"] }
+fast_image_resize = "6"
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+resvg = "0.51"
+qcms = "0.3"
+zip = { version = "9", default-features = false }
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+jxl-oxide = "0.12"
+avif-decode = { version = "3", default-features = false }
+clipboard-win = "5"
+windows-version = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+[profile.dev.package."*"]
+opt-level = 3

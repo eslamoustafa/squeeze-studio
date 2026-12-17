@@ -1,0 +1,19 @@
+{
+  "name": "squeeze-studio",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Make images smaller without making them worse. Offline image compressor for Windows.",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "start": "tauri dev",
+    "build": "tauri build --no-bundle",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "smoke": "node scripts/smoke.cjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "fflate": "^0.8.2",
+    "playwright-core": "^1",
+    "sharp": "^0.35"
+  }
+}
