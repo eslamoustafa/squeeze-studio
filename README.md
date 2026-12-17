@@ -4,7 +4,7 @@
 
 <p align="center">Compress images, PDFs, Photoshop files and videos offline.<br>A fast, private, offline compressor for Windows, in 15 languages.</p>
 
-<p align="center"><a href="../../releases/latest/download/SqueezeStudio.exe"><b>Download stable 3.4.0</b></a> · <a href="../../releases/tag/v4.0.0-beta.2">Try the video beta</a> · Windows 10 and 11</p>
+<p align="center"><a href="../../releases/latest/download/SqueezeStudio.exe"><b>Download stable 3.4.0</b></a> · <a href="../../releases/tag/v4.0.0-beta.3">Try the video beta</a> · Windows 10 and 11</p>
 
 ![Squeeze Studio comparing an original photo with its compressed version](docs/screenshots/compare-dark.png)
 
@@ -16,7 +16,7 @@ Everything happens on your own computer. Nothing is uploaded, there's no account
 
 ### Video (beta)
 
-[4.0.0-beta.2](../../releases/tag/v4.0.0-beta.2) is for testing. Keep the beta in a separate folder to give it its own settings. For everyday use, choose [stable 3.4.0](../../releases/latest).
+[4.0.0-beta.3](../../releases/tag/v4.0.0-beta.3) is for testing. Keep the beta in a separate folder to give it its own settings. For everyday use, choose [stable 3.4.0](../../releases/latest).
 
 - Add MP4, M4V, MOV, 3GP, 3G2, MKV, WebM, AVI, WMV, ASF, MTS, M2TS or TS files that Windows Media Foundation can decode. HEVC, VP9 and AV1 input may need Microsoft Store extensions.
 - Save as MP4 with H.264 and AAC. Hardware acceleration is on by default. On PCs with an HEVC hardware encoder you can choose H.265 for smaller files. Some browsers cannot play HEVC.
@@ -110,6 +110,7 @@ There's no file size limit; a single image can be up to 100 megapixels.
 
 ## What's new
 
+- **4.0.0-beta.3** makes 1–2 GB Photoshop files finish in seconds instead of minutes, accepts PSDs over 100 megapixels, restores the stable look, and makes the window buttons and Settings respond instantly. Closing during work now asks inside the app.
 - **4.0.0-beta.2** adds video compression, trimming, rotation, HEVC on supported hardware and per-file cancellation.
 - **3.4.0:** Opens HDR screenshots (JPEG XR), camera RAW photos, ICO icons, TGA, QOI and Radiance HDR.
 - **3.3.0:** **Check for updates** in Settings › About. It asks GitHub for the latest version only when you click it, and opens the download page in your browser.

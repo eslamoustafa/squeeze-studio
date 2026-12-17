@@ -1,6 +1,6 @@
 [package]
 name = "squeeze-studio"
-version = "4.0.0-beta.2"
+version = "4.0.0-beta.3"
 description = "Make images smaller without making them worse"
 edition = "2021"
 license = "GPL-3.0-or-later"
