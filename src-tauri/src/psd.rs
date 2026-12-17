@@ -267,7 +267,10 @@ fn write(p: &Psd) -> Vec<u8> {
     out.extend(&p.mode_data);
     out.extend((p.resources.len() as u32).to_be_bytes());
     out.extend(&p.resources);
-    let mut section = vec![];
+    // The section goes straight into `out`; its length is filled in afterwards, so no second copy.
+    let at = out.len();
+    put_len(&mut out, 0, p.big);
+    let mut section = out;
     if let Some(count) = p.layer_count {
         let info = write_records(count, &p.layers, p.big);
         put_len(&mut section, info.len(), p.big);
@@ -286,8 +289,10 @@ fn write(p: &Psd) -> Vec<u8> {
             }
         }
     }
-    put_len(&mut out, section.len(), p.big);
-    out.extend(section);
+    let mut out = section;
+    let mut len = vec![];
+    put_len(&mut len, out.len() - at - if p.big { 8 } else { 4 }, p.big);
+    out[at..at + len.len()].copy_from_slice(&len);
     out.extend(p.composite_compression.to_be_bytes());
     out.extend(&p.composite);
     out
@@ -380,7 +385,7 @@ fn zip_predict(raw: &[u8], rows: usize, row_len: usize, depth: u16) -> Option<Ve
             }
         }
     }
-    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
     z.write_all(&d).ok()?;
     z.finish().ok()
 }
@@ -484,17 +489,32 @@ fn layer_groups(p: &Psd) -> Vec<(u16, &Vec<Layer>)> {
     g
 }
 
-/// Decoded bytes of every layer channel we can decode, in order: used to prove nothing changed.
-fn layer_pixels(p: &Psd) -> Vec<Option<Vec<u8>>> {
+/// Every layer channel with what's needed to decode it, in file order.
+fn channels(p: &Psd) -> Vec<(&Channel, usize, usize, u16)> {
     layer_groups(p).into_iter().flat_map(|(depth, layers)| layers.iter().flat_map(move |l| {
         let (h, w) = dims(l);
-        l.channels.iter().map(move |c| match (c.id >= -1, c.compression) {
-            (true, 0) => Some(c.data.clone()),
-            (true, 1) => unpack(&c.data, h, row_len(w, depth), p.big),
-            (true, 3) if depth != 32 => unzip_predict(&c.data, h, row_len(w, depth), depth),
-            _ => Some(c.data.clone()), // masks, other ZIP: compared as stored, since we never change them
-        })
+        l.channels.iter().map(move |c| (c, h, row_len(w, depth), depth))
     })).collect()
+}
+
+fn decoded(c: &Channel, h: usize, rl: usize, depth: u16, big: bool) -> Option<std::borrow::Cow<'_, [u8]>> {
+    use std::borrow::Cow;
+    match (c.id >= -1, c.compression) {
+        (true, 0) => Some(Cow::Borrowed(&c.data[..])),
+        (true, 1) => unpack(&c.data, h, rl, big).map(Cow::Owned),
+        (true, 3) if depth != 32 => unzip_predict(&c.data, h, rl, depth).map(Cow::Owned),
+        _ => Some(Cow::Borrowed(&c.data[..])), // masks, other ZIP: compared as stored, since we never change them
+    }
+}
+
+/// True when every layer channel decodes to the same bytes: the proof that nothing changed.
+/// Untouched channels are compared as stored; the rest are decoded in parallel, one pair at a time.
+fn same_layer_pixels(a: &Psd, b: &Psd) -> bool {
+    use rayon::prelude::*;
+    let (x, y) = (channels(a), channels(b));
+    x.len() == y.len() && x.par_iter().zip(y.par_iter()).with_max_len(1).all(|(&(c, h, rl, d), &(e, ..))| {
+        (c.compression == e.compression && c.data == e.data) || decoded(c, h, rl, d, a.big) == decoded(e, h, rl, d, b.big)
+    })
 }
 
 /// Everything except pixel data, which must come out identical.
@@ -526,40 +546,43 @@ fn has_layers(p: &Psd) -> bool {
 }
 
 /// RLE for uncompressed channels; with `zip`, Photoshop's ZIP-with-prediction where it is smaller.
+/// Channels are independent, so they are packed on every core: a 2 GB document has hundreds.
 fn shrink_layers(layers: &mut [Layer], depth: u16, big: bool, s: Settings) -> (usize, usize) {
-    let (mut packed, mut zipped) = (0, 0);
-    for l in layers {
+    use rayon::prelude::*;
+    let mut jobs = vec![];
+    for l in layers.iter_mut() {
         let (h, w) = dims(l);
-        let rl = row_len(w, depth);
         if h == 0 || w == 0 {
             continue;
         }
-        for c in l.channels.iter_mut().filter(|c| c.id >= -1) {
-            let raw = match c.compression {
-                0 if c.data.len() == h * rl => Some(c.data.clone()),
-                1 if s.zip => unpack(&c.data, h, rl, big),
-                _ => None,
-            };
-            let Some(raw) = raw else { continue };
-            if s.zip && depth != 32 {
-                if let Some(z) = zip_predict(&raw, h, rl, depth).filter(|z| z.len() < c.data.len()) {
-                    c.data = z;
-                    c.compression = 3;
-                    zipped += 1;
-                    continue;
-                }
-            }
-            if s.rle && c.compression == 0 {
-                let rle = pack(&raw, h, rl, big);
-                if rle.len() < c.data.len() {
-                    c.data = rle;
-                    c.compression = 1;
-                    packed += 1;
-                }
+        jobs.extend(l.channels.iter_mut().filter(|c| c.id >= -1).map(|c| (c, h, row_len(w, depth))));
+    }
+    // Biggest first, so one huge channel doesn't start last and run alone.
+    jobs.sort_by_key(|(c, ..)| std::cmp::Reverse(c.data.len()));
+    jobs.into_par_iter().with_max_len(1).map(|(c, h, rl)| {
+        let raw = match c.compression {
+            0 if c.data.len() == h * rl => Some(std::borrow::Cow::Borrowed(&c.data[..])),
+            1 if s.zip => unpack(&c.data, h, rl, big).map(std::borrow::Cow::Owned),
+            _ => None,
+        };
+        let Some(raw) = raw else { return (0, 0) };
+        if s.zip && depth != 32 {
+            if let Some(z) = zip_predict(&raw, h, rl, depth).filter(|z| z.len() < c.data.len()) {
+                c.data = z;
+                c.compression = 3;
+                return (0, 1);
             }
         }
-    }
-    (packed, zipped)
+        if s.rle && c.compression == 0 {
+            let rle = pack(&raw, h, rl, big);
+            if rle.len() < c.data.len() {
+                c.data = rle;
+                c.compression = 1;
+                return (1, 0);
+            }
+        }
+        (0, 0)
+    }).reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
 }
 
 // ---------- preview ----------
@@ -567,9 +590,12 @@ fn shrink_layers(layers: &mut [Layer], depth: u16, big: bool, s: Settings) -> (u
 /// The composite as straight RGBA, for previews and thumbnails. RGB, grayscale and CMYK at 8 or 16 bit.
 pub fn composite_rgba(b: &[u8]) -> R<Pixels> {
     let p = parse(b)?;
-    if p.width as u64 * p.height as u64 > MAX_PIXELS {
-        return Err(format!("This document is larger than {} megapixels.", MAX_PIXELS / 1_000_000));
+    // Shrinking never decodes pixels, so a huge document is fine: its preview just skips pixels.
+    let mut step = 1;
+    while (p.width.div_ceil(step) * p.height.div_ceil(step)) as u64 > MAX_PIXELS {
+        step += 1;
     }
+    let (ow, oh) = (p.width.div_ceil(step), p.height.div_ceil(step));
     let color = match p.mode { 1 | 8 => 1, 3 => 3, 4 => 4, _ => return Err("This Photoshop color mode can't be previewed.".into()) };
     if !matches!(p.depth, 8 | 16) || (p.channels as usize) < color {
         return Err("This Photoshop color mode can't be previewed.".into());
@@ -579,8 +605,8 @@ pub fn composite_rgba(b: &[u8]) -> R<Pixels> {
     let at = |c: usize, i: usize| raw[c * plane + i * (p.depth as usize / 8)];
     // A negative layer count means the first extra channel is the composite's transparency.
     let alpha = p.channels as usize > color && p.layer_count.is_some_and(|c| c < 0);
-    let mut data = Vec::with_capacity(p.width * p.height * 4);
-    for i in 0..p.width * p.height {
+    let mut data = Vec::with_capacity(ow * oh * 4);
+    for i in (0..p.height).step_by(step).flat_map(|y| (0..p.width).step_by(step).map(move |x| y * p.width + x)) {
         let a = if alpha { at(color, i) } else { 255 };
         match color {
             1 => { let g = at(0, i); data.extend([g, g, g, a]) }
@@ -592,7 +618,7 @@ pub fn composite_rgba(b: &[u8]) -> R<Pixels> {
             }
         }
     }
-    Ok(Pixels { data, width: p.width as u32, height: p.height as u32 })
+    Ok(Pixels { data, width: ow as u32, height: oh as u32 })
 }
 
 // ---------- compress ----------
@@ -600,8 +626,7 @@ pub fn composite_rgba(b: &[u8]) -> R<Pixels> {
 pub fn compress(b: &[u8], o: &Value) -> R<Output> {
     let started = std::time::Instant::now();
     let s = Settings::from(o);
-    let original = parse(b)?;
-    let mut p = original.clone();
+    let mut p = parse(b)?;
     let mut notes: Vec<String> = vec![];
     let mut warnings: Vec<&str> = vec![];
 
@@ -668,11 +693,15 @@ pub fn compress(b: &[u8], o: &Value) -> R<Output> {
     }
 
     let mut output = write(&p);
-    // Proof: read it back and compare every pixel and every byte we didn't mean to change.
+    let (width, height, big) = (p.width, p.height, p.big);
+    drop(p); // A 2 GB document: hold as few copies at once as possible.
+    // Proof: read both back and compare every pixel and every byte we didn't mean to change.
+    let original = parse(b)?;
     let back = parse(&output)?;
     let same = structure(&back) == structure(&original)
-        && layer_pixels(&back) == layer_pixels(&original)
+        && same_layer_pixels(&back, &original)
         && (dropped || composite_pixels(&back) == composite_pixels(&original));
+    drop((back, original));
     let mut kept = false;
     if !same || output.len() >= b.len() {
         if !same {
@@ -689,7 +718,7 @@ pub fn compress(b: &[u8], o: &Value) -> R<Output> {
         resize(&px, ((w as f64 * s) as u32).max(1), ((h as f64 * s) as u32).max(1), fast_image_resize::FilterType::Lanczos3).and_then(|p| png_fast(&p))
     }).transpose()?;
     let info = json!({
-        "width": p.width, "height": p.height, "extension": if p.big { "psb" } else { "psd" }, "keptOriginal": kept,
+        "width": width, "height": height, "extension": if big { "psb" } else { "psd" }, "keptOriginal": kept,
         "originalBytes": b.len(), "bytes": output.len(), "savings": ((1.0 - output.len() as f64 / b.len() as f64) * 1000.0).round() / 10.0,
         "similarity": if dropped { Value::Null } else { json!(100.0) }, "notes": notes, "warnings": warnings,
         "duration": started.elapsed().as_millis() as u64,
@@ -782,7 +811,7 @@ pub mod tests {
         assert_eq!(out.info["keptOriginal"], false, "{}", out.info);
         assert!(out.buffer.len() < src.len() / 2, "{} -> {}", src.len(), out.buffer.len());
         let (a, b) = (parse(&src).unwrap(), parse(&out.buffer).unwrap());
-        assert_eq!(layer_pixels(&a), layer_pixels(&b));
+        assert!(same_layer_pixels(&a, &b));
         assert_eq!(composite_pixels(&a), composite_pixels(&b));
         assert!(!String::from_utf8_lossy(&b.resources).contains("DocumentAncestors"));
         assert!(String::from_utf8_lossy(&b.resources).contains("CreatorTool"), "rest of XMP kept");
@@ -794,6 +823,19 @@ pub mod tests {
     }
 
     #[test]
+    fn pixel_check_catches_one_changed_byte() {
+        let src = sample(true);
+        let zip = compress(&src, &json!({"psd": {"zip": true}})).unwrap();
+        let (a, mut b) = (parse(&src).unwrap(), parse(&zip.buffer).unwrap());
+        assert!(same_layer_pixels(&a, &b));
+        let c = b.layers[0].channels.iter_mut().find(|c| c.compression == 3).unwrap();
+        let mut raw = unzip_predict(&c.data, 30, 40, 8).unwrap();
+        raw[123] ^= 1;
+        c.data = zip_predict(&raw, 30, 40, 8).unwrap();
+        assert!(!same_layer_pixels(&a, &b));
+    }
+
+    #[test]
     fn zip_is_smaller_and_lossless() {
         let src = sample(true);
         let rle = compress(&src, &json!({})).unwrap();
@@ -801,7 +843,7 @@ pub mod tests {
         assert!(zip.buffer.len() < rle.buffer.len(), "{} vs {}", zip.buffer.len(), rle.buffer.len());
         let (a, b) = (parse(&src).unwrap(), parse(&zip.buffer).unwrap());
         assert!(b.layers.iter().flat_map(|l| &l.channels).any(|c| c.compression == 3));
-        assert_eq!(layer_pixels(&a), layer_pixels(&b));
+        assert!(same_layer_pixels(&a, &b));
         let row: Vec<u8> = (0..64u32).flat_map(|i| ((i * 997) as u16).to_be_bytes()).collect();
         assert_eq!(unzip_predict(&zip_predict(&row, 2, 64, 16).unwrap(), 2, 64, 16).unwrap(), row);
     }
@@ -838,7 +880,7 @@ pub mod tests {
         assert_eq!(out.info["keptOriginal"], false, "{}", out.info);
         assert!(out.buffer.len() < src.len() / 3, "{} -> {}", src.len(), out.buffer.len());
         let b = parse(&out.buffer).unwrap();
-        assert_eq!(layer_pixels(&a), layer_pixels(&b));
+        assert!(same_layer_pixels(&a, &b));
         assert_eq!(structure(&a), structure(&b));
         assert_eq!(composite_pixels(&a), composite_pixels(&b));
     }
@@ -873,6 +915,9 @@ pub mod tests {
     fn psd_real_file() {
         let path = std::env::var("SQUEEZE_PSD").unwrap();
         let b = std::fs::read(&path).unwrap();
+        let t = std::time::Instant::now();
+        let m = crate::engine::inspect(&b).unwrap();
+        println!("inspect {:?} {}x{}", t.elapsed(), m["width"], m["height"]);
         let out = compress(&b, &json!({"psd": {"dropComposite": std::env::var("SQUEEZE_DROP").is_ok(), "zip": std::env::var("SQUEEZE_ZIP").is_ok()}})).unwrap();
         println!("PSD {} -> {} {}", b.len(), out.buffer.len(), out.info);
         if let Ok(dest) = std::env::var("SQUEEZE_OUT") {
@@ -880,3 +925,4 @@ pub mod tests {
         }
     }
 }
+

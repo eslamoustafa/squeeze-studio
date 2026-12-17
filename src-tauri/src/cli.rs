@@ -129,7 +129,6 @@ pub fn squeeze(path: &Path, o: &Value, dest: &Path, template: &str) -> Result<(P
 
 pub fn run(args: &[String]) -> i32 {
     use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
-    // A window app has no console; borrow the terminal's when there is one.
     // A window app has no console: use the pipe it was given, or borrow the terminal's console.
     let piped = std_valid();
     let console = piped || (unsafe { AttachConsole(ATTACH_PARENT_PROCESS).is_ok() } && reconnect_output());
@@ -196,8 +195,19 @@ fn report(console: bool, msg: &str, error: bool) {
         return;
     }
     use windows::core::HSTRING;
+    use windows::Win32::UI::Controls::{TaskDialog, TDCBF_OK_BUTTON, TD_ERROR_ICON, TD_INFORMATION_ICON};
+    use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_ICONINFORMATION};
-    unsafe { MessageBoxW(None, &HSTRING::from(msg), &HSTRING::from("Squeeze Studio"), if error { MB_ICONERROR } else { MB_ICONINFORMATION }) };
+    // Started from Explorer, no window exists yet: declare DPI awareness so the box isn't drawn blurry,
+    // and use the task dialog (first line as the heading, the rest below) instead of the old message box.
+    let (head, body) = msg.trim_end().split_once('\n').map(|(h, b)| (h, b.trim_start())).unwrap_or((msg.trim_end(), ""));
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let icon = if error { TD_ERROR_ICON } else { TD_INFORMATION_ICON };
+        if TaskDialog(None, None, &HSTRING::from("Squeeze Studio"), &HSTRING::from(head), &HSTRING::from(body), TDCBF_OK_BUTTON, icon, None).is_err() {
+            MessageBoxW(None, &HSTRING::from(msg), &HSTRING::from("Squeeze Studio"), if error { MB_ICONERROR } else { MB_ICONINFORMATION });
+        }
+    }
 }
 
 /// Polls a folder and compresses each new image once it has stopped growing.

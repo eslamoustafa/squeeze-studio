@@ -76,7 +76,7 @@
         <div class="meter-head"><strong id="savedSize">—</strong><span id="previewStatus" class="caption-status"></span></div>
         <div class="byte-meter" id="byteMeter" aria-hidden="true"><span></span></div>
       </div>
-      <button class="button save-button" id="saveCurrent" disabled><i class="ic" style="--i:url(icons/download.svg)"></i><span data-t="saveImage">Save image</span></button>
+      <button class="button primary save-button" id="saveCurrent" disabled><i class="ic" style="--i:url(icons/download.svg)"></i><span data-t="saveImage">Save image</span></button>
     </div>
     <div id="resultNotice" role="status" hidden><i class="ic" style="--i:url(icons/circle-alert.svg)"></i><span></span><button id="useWebP" class="text-button" data-t="useWebP">Use WebP</button></div>
   </section>
@@ -186,5 +186,6 @@
   </section>
  </div>
 </dialog>
+<dialog id="closeDialog"><p data-t="closeBusy">Files are still processing. Close the app?</p><div class="dialog-actions"><button class="button" id="confirmClose" data-t="closeApp">Close app</button><button class="button primary" id="keepOpen" data-t="keepProcessing">Keep processing</button></div></dialog>
 <dialog id="presetDialog"><h2 data-t="savePreset">Save preset</h2><label class="field"><span data-t="presetName">Preset name</span><input type="text" id="presetName" maxlength="60"></label><div class="dialog-actions"><button class="button" id="cancelPreset" data-t="cancel">Cancel</button><button class="button primary" id="confirmPreset" data-t="save">Save</button></div></dialog>
 </body></html>

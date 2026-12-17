@@ -635,6 +635,13 @@ fn cancel(st: State<'_, Arc<Studio>>) -> Value {
 }
 
 #[tauri::command]
+fn quit(app: AppHandle) {
+    if let Some(w) = window(&app) {
+        let _ = w.destroy();
+    }
+}
+
+#[tauri::command]
 fn cancel_item(st: State<'_, Arc<Studio>>, id: String) -> R<Value> {
     remove(st, vec![id])
 }
@@ -912,9 +919,12 @@ fn appearance(app: AppHandle, st: State<'_, Arc<Studio>>, theme: String) -> R<Va
 }
 
 #[tauri::command]
-fn bootstrap(app: AppHandle, st: State<'_, Arc<Studio>>) -> Value {
+async fn bootstrap(app: AppHandle, st: State<'_, Arc<Studio>>) -> R<Value> {
+    // Probing the graphics card and the registry takes a moment: keep it off the window's thread.
+    let hevc = tauri::async_runtime::spawn_blocking(video::has_hevc).await.unwrap_or(false);
+    let shell = tauri::async_runtime::spawn_blocking(cli::shell_menu_installed).await.unwrap_or(false);
     let inner = st.lock();
-    json!({"prefs": inner.prefs, "hevc": video::has_hevc(), "formats": engine::formats(), "version": app.package_info().version.to_string(), "portable": true, "shellMenu": cli::shell_menu_installed(), "items": inner.items.iter().map(Item::serial).collect::<Vec<_>>()})
+    Ok(json!({"prefs": inner.prefs, "hevc": hevc, "formats": engine::formats(), "version": app.package_info().version.to_string(), "portable": true, "shellMenu": shell, "items": inner.items.iter().map(Item::serial).collect::<Vec<_>>()}))
 }
 
 #[tauri::command]
@@ -1010,7 +1020,7 @@ fn main() {
                 responder.respond(res.expect("valid response"));
             });
         })
-        .invoke_handler(tauri::generate_handler![ready, appearance, bootstrap, pick_files, pick_folder, import, paste_files, stash_paste, preview, process, cancel, cancel_item, remove, save, preferences, reveal, watch, shell_menu, check_update, open_releases])
+        .invoke_handler(tauri::generate_handler![ready, appearance, bootstrap, pick_files, pick_folder, import, paste_files, stash_paste, preview, process, cancel, cancel_item, quit, remove, save, preferences, reveal, watch, shell_menu, check_update, open_releases])
         .setup(|app| {
             let handle = app.handle().clone();
             let temp = std::env::temp_dir().join(format!("squeeze-studio-{}", uuid::Uuid::new_v4()));
@@ -1059,17 +1069,8 @@ fn main() {
                     return;
                 }
                 api.prevent_close();
-                let ar = st.ar();
-                let (msg, keep, close) = if ar { ("لسه بنضغط الملفات. إغلاق البرنامج؟", "متابعة الضغط", "إغلاق البرنامج") } else { ("Files are still processing. Close the app?", "Keep processing", "Close app") };
-                std::thread::spawn(move || {
-                    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
-                    let keep_going = app.dialog().message(msg).kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancelCustom(keep.into(), close.into())).blocking_show();
-                    if !keep_going {
-                        if let Some(w) = window(&app) {
-                            let _ = w.destroy();
-                        }
-                    }
-                });
+                // The page asks in its own sheet; `quit` closes for real.
+                emit(&app, json!({"type": "confirm-close"}));
             }
         })
         .build(tauri::generate_context!())

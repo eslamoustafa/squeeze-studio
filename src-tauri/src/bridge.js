@@ -54,6 +54,7 @@
     preview: id => call('preview', { id }),
     process: (ids, options) => call('process', { ids, options }),
     cancel: () => call('cancel'),
+    quit: () => call('quit'),
     cancelItem: id => call('cancel_item', { id }),
     remove: ids => call('remove', { ids }),
     save: (kind, ids, suffix, sizes, options) => call('save', { kind, ids, suffix, sizes, options }),
@@ -70,8 +71,8 @@
   const glyph = { min: '', max: '', restore: '', close: '' };
   const style = `:root{--caption-w:138px}
 .wc{position:fixed;top:0;right:0;direction:ltr;display:flex;z-index:2147483000;height:52px}
-.wc button{all:unset;width:46px;height:52px;display:grid;place-items:center;font:10px 'Segoe Fluent Icons','Segoe MDL2 Assets';color:var(--ink);transition:background-color var(--t-state,140ms)}
-.wc button:hover{background:var(--hover)}.wc button:active{background:var(--press)}
+.wc button{all:unset;width:46px;height:52px;display:grid;place-items:center;font:10px 'Segoe Fluent Icons','Segoe MDL2 Assets';color:var(--ink)}
+.wc button:hover{background:var(--track)}.wc button:active{background:var(--track-strong)}
 .wc .x:hover{background:#c42b1c;color:#fff}.wc .x:active{background:#a52819;color:#fff}
 .wc button:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}`;
   const controls = () => {

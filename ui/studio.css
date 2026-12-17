@@ -96,9 +96,9 @@ html:not(.rtl) .toolbar{padding-right:calc(12px + var(--caption-w))}
 .file-cell strong{display:block;font-weight:500;font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;direction:ltr;text-align:start}
 .q-meta{display:flex;gap:6px;white-space:nowrap;overflow:hidden;font-size:11px;color:var(--ink-3);direction:ltr;justify-content:flex-start}
 .q-out:not(:empty):before{content:'→ ';opacity:.7}
-.rtl .q-meta{justify-content:flex-end}
+.rtl .q-meta{justify-content:safe flex-end}
 .q-meta.same .q-orig .u{display:none}
-.q-side{grid-column:4;grid-row:1;display:grid;grid-template-columns:minmax(0,1fr);justify-items:end;gap:2px}
+.q-side{grid-column:4;grid-row:1;justify-self:end;display:flex;align-items:center}
 .thumb.video-thumb{position:relative;overflow:hidden}
 .video-thumb img{width:100%;height:100%;object-fit:cover}
 .video-thumb time{position:absolute;inset:auto 0 0;text-align:center;font-size:10px;line-height:14px;color:var(--stage-ink);background:var(--hud);direction:ltr}
@@ -112,10 +112,18 @@ html:not(.rtl) .toolbar{padding-right:calc(12px + var(--caption-w))}
 .status-pill.error{color:var(--danger)}
 .status-pill .ic{width:14px;height:14px}
 .queue-list:focus-within .queue-row.current :is(.q-meta,.q-saved,.status-pill){color:rgba(255,255,255,.88)}
-.row-actions{display:flex;opacity:0;pointer-events:none;transition:opacity var(--t-state) ease}
-.queue-row:hover .row-actions,.queue-row:has(:focus-visible) .row-actions,.q-side:has(.processing,.queued) .row-actions{opacity:1;pointer-events:auto;transform:none}
-.row-actions .icon-button{width:23px;height:21px;margin-inline-start:1px;background:var(--control);box-shadow:var(--shadow-control);color:var(--ink-2)}
-.row-actions .icon-button:hover:not(:disabled){background:var(--control-hover);color:var(--ink)}
+.row-actions{position:absolute;inset-inline-end:6px;top:5px;display:flex;gap:2px;opacity:0;pointer-events:none;transition:opacity var(--t-state) ease}
+/* On hover the result gives way to the row's actions, in the same spot: nothing covers the sizes. */
+.queue-row:hover .row-actions,.queue-row:has(:focus-visible) .row-actions{opacity:1;pointer-events:auto}
+.q-side .status-pill{transition:opacity var(--t-state) ease}
+.queue-row:hover .q-side .status-pill,.queue-row:has(:focus-visible) .q-side .status-pill{opacity:0}
+/* While a file waits or runs, the row offers only Cancel. */
+.queue-row:has(.status-pill:is(.processing,.queued)) [data-save]{display:none}
+.row-actions .icon-button{width:24px;height:24px;border-radius:6px;background:transparent;box-shadow:none;color:var(--ink-2)}
+.row-actions .icon-button:hover:not(:disabled){background:var(--track);color:var(--ink)}
+.row-actions .icon-button:active:not(:disabled){background:var(--track-strong)}
+.queue-list:focus-within .queue-row.current .row-actions .icon-button{color:rgba(255,255,255,.88)}
+.queue-list:focus-within .queue-row.current .row-actions .icon-button:hover{background:rgba(255,255,255,.18);color:#fff}
 .q-meter{grid-column:3/5;grid-row:2}
 .queue-row.enter{animation:rowIn var(--t-enter) var(--ease-out) both;animation-delay:var(--d,0ms)}
 #shell.no-items .queue-heading,#shell.no-items .batch-summary{display:none}
@@ -296,10 +304,13 @@ input[type=color]{width:100%;height:24px;padding:2px;border:0;border-radius:6px;
 /* Floating glass controls over the image */
 .stage-hud{position:absolute;left:50%;bottom:16px;z-index:6;display:flex;align-items:center;gap:4px;padding:4px;border-radius:12px;background:var(--hud);-webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.13),0 12px 32px rgba(0,0,0,.42);color:#f5f5f7;direction:ltr;transform:translateX(-50%);animation:hudIn 420ms var(--ease-out) both}
 .hud-rule{width:1px;height:18px;margin:0 2px;background:rgba(255,255,255,.14)}
-.view-tabs{display:flex;padding:2px;border-radius:8px;background:rgba(255,255,255,.07)}
-.view-tabs button{display:flex;align-items:center;gap:6px;height:24px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:rgba(245,245,247,.72);font-size:12px;font-weight:500;transition:background-color var(--t-state) ease,color var(--t-state) ease}
+.view-tabs{position:relative;display:flex;padding:2px;border-radius:8px;background:rgba(255,255,255,.07)}
+/* One highlight slides between the two views instead of jumping. */
+.view-tabs:before{content:'';position:absolute;top:2px;left:0;width:var(--tab-w,0);height:24px;border-radius:6px;background:rgba(255,255,255,.2);box-shadow:0 .5px 1px rgba(0,0,0,.35);transform:translateX(var(--tab-x,2px));transition:transform var(--t-enter) var(--ease-out),width var(--t-enter) var(--ease-out)}
+.view-tabs.settle:before{transition:none}
+.view-tabs button{position:relative;display:flex;align-items:center;gap:6px;height:24px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:rgba(245,245,247,.72);font-size:12px;font-weight:500;transition:background-color var(--t-state) ease,color var(--t-state) ease}
 .view-tabs button:hover{color:#fff}
-.view-tabs button.active{background:rgba(255,255,255,.2);color:#fff;box-shadow:0 .5px 1px rgba(0,0,0,.35)}
+.view-tabs button.active{color:#fff}
 .zoom-controls{display:flex;gap:2px}
 .zoom-controls button,.hud-button{display:grid;place-items:center;height:28px;min-width:28px;padding:0 6px;border:0;border-radius:7px;background:transparent;color:rgba(245,245,247,.86);font-size:12px;transition:background-color var(--t-state) ease,color var(--t-state) ease,transform var(--t-press) ease}
 .zoom-controls button:hover,.hud-button:hover{background:rgba(255,255,255,.12);color:#fff}
@@ -378,15 +389,13 @@ html.switching *,html.switching *:before,html.switching *:after{transition:none!
 /* Narrower windows */
 @media(max-width:1280px){
   #shell{grid-template-columns:244px minmax(0,1fr) 284px}
-  .queue-row{padding-inline:5px;column-gap:6px}
-  .q-meta{gap:3px;font-size:10.5px}
   .view-tabs span{display:none}
   .result-bar{gap:18px}
   .figure strong{font-size:17px}
 }
 @media(max-width:1100px){
   #shell{grid-template-columns:244px minmax(0,1fr) 260px}
-  .queue-row{grid-template-columns:14px 32px minmax(0,1fr) 48px;column-gap:6px}
+  .queue-row{grid-template-columns:14px 32px minmax(0,1fr) 48px;column-gap:8px}
   .queue-row .thumb{width:32px;height:32px}
   .save-button span,.caption-status{display:none}
 }

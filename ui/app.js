@@ -27,7 +27,7 @@ function notify(message,error=false,click){const el=$('toast');clearTimeout(toas
 function closeDialog(d){if(!d.open||d.classList.contains('closing'))return;if(calm()){d.close();return;}d.classList.add('closing');setTimeout(()=>{d.classList.remove('closing');d.close();},160);}
 for(const d of document.querySelectorAll('dialog'))d.addEventListener('cancel',e=>{e.preventDefault();closeDialog(d);});
 // Theme and language swap in one frame under a short cross-fade, with every other transition held.
-function switchLook(change){const html=document.documentElement;html.classList.add('switching');const done=()=>requestAnimationFrame(()=>html.classList.remove('switching'));if(document.startViewTransition&&!calm()){const t=document.startViewTransition(change);t.ready.catch(()=>{});t.updateCallbackDone.catch(()=>{});t.finished.catch(()=>{}).finally(done);}else{change();done();}}
+function switchLook(change){const html=document.documentElement;html.classList.add('switching');const done=()=>requestAnimationFrame(()=>html.classList.remove('switching'));if(document.startViewTransition&&!calm()&&!document.querySelector('dialog[open]')){const t=document.startViewTransition(change);t.ready.catch(()=>{});t.updateCallbackDone.catch(()=>{});t.finished.catch(()=>{}).finally(done);}else{change();done();}}
 function syncRange(){$('quality').style.setProperty('--v',(Number($('quality').value)-1)/99*100+'%');}
 // Counters step every frame and land on the real value.
 function countTo(el,from,to,format){cancelAnimationFrame(el._raf);if(calm()||from===to){el.textContent=format(to);return;}const start=performance.now();const step=now=>{const k=Math.min(1,(now-start)/520),e=1-Math.pow(1-k,4);el.textContent=format(from+(to-from)*e);if(k<1)el._raf=requestAnimationFrame(step);};el._raf=requestAnimationFrame(step);}
@@ -289,6 +289,7 @@ api.onEvent(async e=>{
     const old=items.find(i=>i.id===e.item.id);if(!old)return;Object.assign(old,e.item);if(e.item.result)old.resultSig=activeSignature[isPdf(old)?'pdf':isPsd(old)?'psd':isVideo(old)?'video':'img'];if(old.status!=='processing')delete old.progress;
     scheduleQueue();if(current===old.id&&old.result)showAfter(old);
   }
+  if(e.type==='confirm-close'){const d=$('closeDialog');if(!d.open){d.showModal();$('keepOpen').focus();}return;}
   if(e.type==='item-progress'){const it=items.find(i=>i.id===e.id);if(it&&it.status==='processing'){
     it.progress=e.progress;
     const row=$('queueBody').querySelector('[data-id="'+it.id+'"]');
@@ -310,6 +311,7 @@ function renderUpdate(){const s=$('updateStatus'),b=$('checkUpdates');s.classNam
   else if(update.state==='latest')s.textContent=t('upToDate')+' ('+update.current+')';
   else{s.textContent=t('updateFailed');s.classList.add('error');}}
 $('checkUpdates').onclick=async()=>{if(update?.state==='newer'){api.openReleases();return;}update={state:'checking'};renderUpdate();const r=await api.checkUpdate();update=r.error?{state:'failed'}:{state:r.newer?'newer':'latest',latest:r.latest,current:r.current};renderUpdate();};
+$('keepOpen').onclick=()=>closeDialog($('closeDialog'));$('confirmClose').onclick=()=>api.quit();
 $('settingsBtn').onclick=()=>{syncSettingsDialog();$('settingsDialog').showModal();$('settingsPanes').scrollTop=0;markPane('appearance');};$('closeSettings').onclick=()=>closeDialog($('settingsDialog'));
 // All settings sit on one scrolling page; the side menu jumps to a section and follows the scroll.
 const paneLinks=[...document.querySelectorAll('.settings-nav [data-pane]')],paneSections=[...document.querySelectorAll('#settingsPanes section')];
@@ -373,8 +375,10 @@ $('queueBody').onclick=e=>{const saveBtn=e.target.closest('[data-save]'),removeB
   if(checkbox){if(checkbox.checked)selected.add(checkbox.dataset.select);else selected.delete(checkbox.dataset.select);renderQueue();return;}
   const row=e.target.closest('li[data-id]');if(row)choose(row.dataset.id);
 };
-$('viewWipe').onclick=()=>{view='wipe';$('stage').classList.remove('split');$('viewWipe').classList.add('active');$('viewSplit').classList.remove('active');updateWipe();};
-$('viewSplit').onclick=()=>{view='split';$('stage').classList.add('split');$('viewSplit').classList.add('active');$('viewWipe').classList.remove('active');updateWipe();};
+$('viewWipe').onclick=()=>{view='wipe';$('stage').classList.remove('split');$('viewWipe').classList.add('active');$('viewSplit').classList.remove('active');updateWipe();syncTabs();};
+$('viewSplit').onclick=()=>{view='split';$('stage').classList.add('split');$('viewSplit').classList.add('active');$('viewWipe').classList.remove('active');updateWipe();syncTabs();};
+function syncTabs(){const a=document.querySelector('.view-tabs button.active');if(!a||!a.offsetWidth)return;const t=a.parentElement;if(!t.style.getPropertyValue('--tab-w')){t.classList.add('settle');requestAnimationFrame(()=>requestAnimationFrame(()=>t.classList.remove('settle')));}t.style.setProperty('--tab-x',a.offsetLeft+'px');t.style.setProperty('--tab-w',a.offsetWidth+'px');}
+new ResizeObserver(syncTabs).observe(document.querySelector('.view-tabs'));
 $('wipeRange').oninput=updateWipe;$('zoomIn').onclick=()=>changeZoom(1.4);$('zoomOut').onclick=()=>changeZoom(1/1.4);$('zoomFit').onclick=()=>zoomTo(1);
 $('zoomActual').onclick=()=>{if(current)zoomTo(1/fitScale());};
 $('imageMover').ondblclick=e=>{if(!current)return;if(Math.abs(zoomTarget-1)>.001)zoomTo(1,e);else zoomTo(1/fitScale(),e);};
