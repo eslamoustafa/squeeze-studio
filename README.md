@@ -2,17 +2,28 @@
 
 <h1 align="center">Squeeze Studio</h1>
 
-<p align="center">Make images, PDFs and Photoshop files smaller without making them worse.<br>A fast, private, offline compressor for Windows, in 15 languages.</p>
+<p align="center">Compress images, PDFs, Photoshop files and videos offline.<br>A fast, private, offline compressor for Windows, in 15 languages.</p>
 
-<p align="center"><a href="../../releases/latest/download/SqueezeStudio.exe"><b>Download SqueezeStudio.exe</b></a> · 29 MB · Windows 10 and 11</p>
+<p align="center"><a href="../../releases/latest/download/SqueezeStudio.exe"><b>Download stable 3.4.0</b></a> · <a href="../../releases/tag/v4.0.0-beta.2">Try the video beta</a> · Windows 10 and 11</p>
 
 ![Squeeze Studio comparing an original photo with its compressed version](docs/screenshots/compare-dark.png)
 
-**Squeeze Studio is a free, open-source app for Windows that makes your files smaller while keeping them looking the same.** Drop in photos, screenshots, PDFs or Photoshop documents, and each one is compressed the moment it arrives. You compare the original and the result side by side before you save anything, and your originals are never changed.
+**Squeeze Studio is a free, open-source app for Windows that makes your files smaller while keeping them looking the same.** Drop in photos, screenshots, PDFs, Photoshop documents or videos, and each one is compressed the moment it arrives. You compare the original and the result side by side before you save anything, and your originals are never changed.
 
-Everything happens on your own computer. Nothing is uploaded, there's no account, and it works without an internet connection. It's a single 29 MB file: download it, run it, done.
+Everything happens on your own computer. Nothing is uploaded, there's no account, and it works without an internet connection. Run the portable EXE directly. No installation is needed.
 
 ## What it does
+
+### Video (beta)
+
+[4.0.0-beta.2](../../releases/tag/v4.0.0-beta.2) is for testing. Keep the beta in a separate folder to give it its own settings. For everyday use, choose [stable 3.4.0](../../releases/latest).
+
+- Add MP4, M4V, MOV, 3GP, 3G2, MKV, WebM, AVI, WMV, ASF, MTS, M2TS or TS files that Windows Media Foundation can decode. HEVC, VP9 and AV1 input may need Microsoft Store extensions.
+- Save as MP4 with H.264 and AAC. Hardware acceleration is on by default. On PCs with an HEVC hardware encoder you can choose H.265 for smaller files. Some browsers cannot play HEVC.
+- Balanced limits the short side to 1080 pixels. Choose High quality to keep 4K, adjust quality yourself, or try an 8, 25, 50 MB or custom target. Size targets are estimates.
+- In More options, enter start and end times in seconds, rotate 90°, cap frame rate or remove sound. Settings apply to the videos you recompress. Compare the two players before saving.
+- Follow each file’s progress or remove one from the queue to cancel just that file. If compression would make a file larger, the original is normally kept. Explicit edits and HEVC output can produce a larger copy.
+- Windows can misread the frame rate of some MKVs from OBS or FFmpeg. The app refuses those files to avoid dropping frames. Remux to MP4 first. HDR video becomes SDR and may look less vivid.
 
 ### Images
 
@@ -77,7 +88,7 @@ Photoshop files grow over time, partly because of a hidden "document history" li
 - **Compare with a draggable divider or side by side,** zoom smoothly to 100% and beyond, and pan. Huge images stay fast because full resolution loads only when you zoom in.
 - **The byte meter** shows each file's new size next to the original. If a result comes out larger, it says so and suggests a fix.
 - **Save the way you work:** one file, everything into a folder, a ZIP, or next to the originals with a suffix. Name files with a template such as `{name}-{w}w`, and save extra widths (say 640, 1280 and 1920) in one go.
-- **Watch a folder:** new images dropped into it are compressed into a `Squeezed` subfolder automatically.
+- **Watch a folder:** new supported files dropped into it are compressed into a `Squeezed` subfolder automatically.
 - **Right-click any image** in File Explorer and choose *Compress with Squeeze Studio* (turn it on in Settings; on Windows 11 it's under *Show more options*), or run it from a script (see [Command line](#command-line)).
 - **Settings on one page** (Ctrl+,): system, light, dark or true-black AMOLED theme, seven accent colours, reduced motion, automatic compression on or off, the Explorer menu, and the language.
 - **15 languages:** English, Arabic, Spanish, French, German, Portuguese, Italian, Russian, Turkish, Chinese, Japanese, Korean, Hindi, Indonesian and Persian, with a full right-to-left layout for Arabic and Persian.
@@ -88,17 +99,18 @@ Photoshop files grow over time, partly because of a hidden "document history" li
 
 ![Settings, with every section on one page](docs/screenshots/settings.png)
 
-**Opens:** JPEG, PNG, WebP, AVIF, HEIC (with Microsoft's free HEIF extension), JPEG XL, TIFF, GIF, SVG, BMP, ICO, TGA, QOI, PDF, PSD and PSB, plus:
+**Opens:** The video formats above, JPEG, PNG, WebP, AVIF, HEIC (with Microsoft's free HEIF extension), JPEG XL, TIFF, GIF, SVG, BMP, ICO, TGA, QOI, PDF, PSD and PSB, plus:
 
 - **HDR screenshots (JPEG XR, `.jxr`)** from Xbox Game Bar or NVIDIA, and **Radiance HDR (`.hdr`)**. The bright HDR range is tone-mapped so the result looks right as a normal JPEG, WebP or PNG instead of washed out.
 - **Camera RAW**: Canon (CR2, CR3), Nikon (NEF, NRW), Sony (ARW), Fujifilm (RAF), Olympus (ORF), Panasonic (RW2), Pentax (PEF), Samsung (SRW), Adobe DNG and more, through Microsoft's free Raw Image Extension (built into most Windows 11 PCs).
 
 There's no file size limit; a single image can be up to 100 megapixels.
 
-**Saves as:** WebP (also animated), MozJPEG, AVIF, JPEG XL, OxiPNG, fast JPEG, fast PNG, BMP and optimized SVG. PDFs stay PDFs and Photoshop files stay Photoshop files.
+**Saves as:** WebP (also animated), MozJPEG, AVIF, JPEG XL, OxiPNG, fast JPEG, fast PNG, BMP and optimized SVG. PDFs stay PDFs and Photoshop files stay Photoshop files. Video exports use MP4.
 
 ## What's new
 
+- **4.0.0-beta.2** adds video compression, trimming, rotation, HEVC on supported hardware and per-file cancellation.
 - **3.4.0:** Opens HDR screenshots (JPEG XR), camera RAW photos, ICO icons, TGA, QOI and Radiance HDR.
 - **3.3.0:** **Check for updates** in Settings › About. It asks GitHub for the latest version only when you click it, and opens the download page in your browser.
 - **3.2.2:** A cleaner Settings page: notes line up with their settings, every language in the list sits evenly, and opening it no longer outlines the first item. Tidier help text and fresh screenshots.

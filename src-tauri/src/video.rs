@@ -1,10 +1,11 @@
-//! Video through Windows' own Media Foundation: reads whatever Windows can play and writes MP4 (H.264 + AAC).
+//! Video through Windows' own Media Foundation: reads whatever Windows can play and writes MP4 (H.264 or HEVC + AAC).
 //! No video codec ships in the app, the same way HEIC, RAW and JPEG XR come from Windows (see wic.rs).
 use crate::engine::R;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::core::{Interface, GUID, HSTRING};
+use windows::Win32::Graphics::{Direct3D::D3D_DRIVER_TYPE_HARDWARE, Direct3D11::*};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
@@ -40,10 +41,55 @@ fn unpack(v: u64) -> (u32, u32) {
     ((v >> 32) as u32, v as u32)
 }
 
+pub fn has_hevc() -> bool {
+    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AVAILABLE.get_or_init(|| unsafe {
+        if start().is_err() { return false; }
+        let ty = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_HEVC };
+        let (mut list, mut count) = (std::ptr::null_mut(), 0);
+        if MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE, None, Some(&ty), &mut list, &mut count).is_err() {
+            return false;
+        }
+        for n in 0..count {
+            std::ptr::drop_in_place(list.add(n as usize));
+        }
+        windows::Win32::System::Com::CoTaskMemFree(Some(list.cast()));
+        count > 0
+    })
+}
+
+unsafe fn dxgi() -> windows::core::Result<IMFDXGIDeviceManager> {
+    let mut device = None;
+    D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, Default::default(), D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+        None, D3D11_SDK_VERSION, Some(&mut device), None, None)?;
+    let device = device.unwrap();
+    let _ = device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
+    let (mut token, mut manager) = (0, None);
+    MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
+    let manager = manager.unwrap();
+    manager.ResetDevice(&device, token)?;
+    Ok(manager)
+}
+
+unsafe fn seek(r: &IMFSourceReader, at: i64) -> R<()> {
+    let mut pv = PROPVARIANT::default();
+    (*pv.Anonymous.Anonymous).vt = windows::Win32::System::Variant::VT_I8;
+    (*pv.Anonymous.Anonymous).Anonymous.hVal = at;
+    r.SetCurrentPosition(&GUID::zeroed(), &pv).map_err(e)
+}
+
 unsafe fn reader(path: &Path, convert: bool) -> R<IMFSourceReader> {
+    open_reader(path, convert, None)
+}
+
+unsafe fn open_reader(path: &Path, convert: bool, manager: Option<&IMFDXGIDeviceManager>) -> R<IMFSourceReader> {
     let mut a = None;
     MFCreateAttributes(&mut a, 2).map_err(e)?;
     let a = a.ok_or("no attributes")?;
+    if let Some(m) = manager {
+        a.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, m).map_err(e)?;
+        a.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1).map_err(e)?;
+    }
     if convert {
         a.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1).map_err(e)?;
     }
@@ -122,7 +168,7 @@ pub fn probe(path: &Path) -> R<Value> {
 }
 
 /// What to make, worked out from the options and the source.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Plan {
     w: u32,
     h: u32,
@@ -131,6 +177,11 @@ struct Plan {
     bitrate: u32,
     audio: Option<u32>,
     gpu: bool,
+    hevc: bool,
+    rotation: u32,
+    start: i64,
+    end: i64,
+    cut_end: bool,
 }
 
 fn even(v: f64) -> u32 {
@@ -140,10 +191,20 @@ fn even(v: f64) -> u32 {
 /// Options: {preset: balanced|quality|small|web|size, maxHeight, fps, audio: aac128|aac96|none, targetMB}.
 fn plan(s: &Source, o: &Value) -> R<(Plan, Vec<&'static str>)> {
     let preset = o["preset"].as_str().unwrap_or("balanced");
+    let hevc = o["codec"] == "hevc";
+    if hevc && !has_hevc() { return Err("HEVC unavailable".into()); }
+    let rotation = (s.rotation + if o["rotate"] == true { 90 } else { 0 }) % 360;
+    let start = o["start"].as_f64().unwrap_or(0.0);
+    let end = o["end"].as_f64().filter(|&v| v != 0.0).unwrap_or(s.seconds);
+    let end = if s.seconds > 0.0 { end.min(s.seconds) } else { end };
+    if start < 0.0 || end < 0.0 || (end <= start && (start > 0.0 || s.seconds > 0.0)) {
+        return Err("Invalid trim".into());
+    }
     let mut warnings = vec![];
     // Short-side caps, so "1080p" means the same for portrait and landscape videos.
-    let preset_cap = match preset { "small" | "web" => 1080, _ => 0 };
-    let cap = [o["maxHeight"].as_f64().unwrap_or(0.0) as u32, preset_cap].into_iter().filter(|&c| c > 0).min().unwrap_or(u32::MAX);
+    let preset_cap = match preset { "balanced" | "small" | "web" => 1080, _ => 0 };
+    let cap = o["maxHeight"].as_f64().map(|v| v as u32).unwrap_or(preset_cap);
+    let cap = if cap == 0 { u32::MAX } else { cap };
     let dw = s.w as f64 * s.par;
     let short = dw.min(s.h as f64);
     // H.264 tops out at 4096 pixels on the long side in the levels players support.
@@ -155,11 +216,11 @@ fn plan(s: &Source, o: &Value) -> R<(Plan, Vec<&'static str>)> {
     let audio = if s.audio.is_none() { None } else {
         match o["audio"].as_str().unwrap_or("aac128") { "none" => None, "aac96" => Some(12_000), "aac160" => Some(20_000), _ => Some(16_000) }
     };
-    let quality = if preset == "size" { None } else { o["quality"].as_f64().map(|q| q.clamp(1.0, 100.0) as u32) }.or(match preset { "quality" => Some(70), "small" => Some(45), "web" => Some(50), "size" => None, _ => Some(60) });
+    let quality = if preset == "size" { None } else { o["quality"].as_f64().map(|q| q.clamp(1.0, 100.0) as u32) }.or(match preset { "quality" => Some(70), "small" => Some(35), "web" => Some(40), "size" => None, _ => Some(45) });
     let mut bitrate = 0u32;
     if quality.is_none() {
         let target = o["targetMB"].as_f64().filter(|t| *t > 0.0).ok_or("Choose a size to fit.")? * 1_000_000.0;
-        let secs = s.seconds.max(0.1);
+        let secs = (end - start).max(0.1);
         let audio_bits = audio.map(|a| a as f64 * 8.0).unwrap_or(0.0);
         // 4% for the MP4 container and the encoder's own variation.
         let video = target * 8.0 * 0.96 / secs - audio_bits;
@@ -182,7 +243,7 @@ fn plan(s: &Source, o: &Value) -> R<(Plan, Vec<&'static str>)> {
     if s.hdr {
         warnings.push("This is an HDR video. The copy uses normal colours, so it may look duller than the original.");
     }
-    Ok((Plan { w, h, fps, quality, bitrate, audio, gpu: o["gpu"].as_bool().unwrap_or(true) }, warnings))
+    Ok((Plan { w, h, fps, quality, bitrate, audio, hevc, rotation, start: (start * HNS) as i64, end: (end * HNS) as i64, cut_end: end < s.seconds || (s.seconds == 0.0 && end > 0.0), gpu: hevc || o["gpu"].as_bool().unwrap_or(true) }, warnings))
 }
 
 unsafe fn video_type(sub: &GUID, p: &Plan) -> R<IMFMediaType> {
@@ -209,9 +270,9 @@ unsafe fn pcm(channels: u32, rate: u32) -> R<IMFMediaType> {
 }
 
 /// One pass from source to MP4. Returns the warnings it ran into.
-unsafe fn encode(src: &Path, dst: &Path, s: &Source, p: &Plan, progress: &dyn Fn(f64), cancel: &AtomicBool) -> R<Vec<&'static str>> {
+unsafe fn encode(src: &Path, dst: &Path, s: &Source, p: &Plan, manager: Option<&IMFDXGIDeviceManager>, progress: &dyn Fn(f64), cancel: &AtomicBool) -> R<Vec<&'static str>> {
     let mut warnings = vec![];
-    let r = reader(src, true)?;
+    let r = open_reader(src, true, manager)?;
     r.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false).map_err(e)?;
     r.SetStreamSelection(VIDEO, true).map_err(e)?;
     // With no frame-rate cap, leave the rate out so Windows' processor never converts it.
@@ -240,14 +301,18 @@ unsafe fn encode(src: &Path, dst: &Path, s: &Source, p: &Plan, progress: &dyn Fn
     if p.gpu {
         a.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1).map_err(e)?;
     }
+    if let Some(m) = manager {
+        a.SetUnknown(&MF_SINK_WRITER_D3D_MANAGER, m).map_err(e)?;
+        a.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1).map_err(e)?;
+    }
     // Not MF_MPEG4SINK_MOOV_BEFORE_MDAT: it leaves the chunk offsets wrong. faststart() moves the index instead.
     let w = MFCreateSinkWriterFromURL(&HSTRING::from(dst.as_os_str()), None::<&IMFByteStream>, &a).map_err(e)?;
 
-    let out = video_type(&MFVideoFormat_H264, p)?;
+    let out = video_type(if p.hevc { &MFVideoFormat_HEVC } else { &MFVideoFormat_H264 }, p)?;
     out.SetUINT32(&MF_MT_AVG_BITRATE, p.bitrate).map_err(e)?;
-    out.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32).map_err(e)?;
-    if s.rotation != 0 {
-        out.SetUINT32(&MF_MT_VIDEO_ROTATION, s.rotation).map_err(e)?;
+    out.SetUINT32(&MF_MT_MPEG2_PROFILE, if p.hevc { eAVEncH265VProfile_Main_420_8.0 } else { eAVEncH264VProfile_High.0 } as u32).map_err(e)?;
+    if p.rotation != 0 {
+        out.SetUINT32(&MF_MT_VIDEO_ROTATION, p.rotation).map_err(e)?;
     }
     let vs = w.AddStream(&out).map_err(e)?;
     let mut params = None;
@@ -277,6 +342,7 @@ unsafe fn encode(src: &Path, dst: &Path, s: &Source, p: &Plan, progress: &dyn Fn
         w.SetInputMediaType(i, &r.GetCurrentMediaType(AUDIO).map_err(e)?, None::<&IMFAttributes>).map_err(e)?;
         as_ = Some(i);
     }
+    if p.start > 0 { seek(&r, p.start)?; }
     w.BeginWriting().map_err(e)?;
 
     // Read whichever stream is behind, so sound and picture stay interleaved.
@@ -286,7 +352,7 @@ unsafe fn encode(src: &Path, dst: &Path, s: &Source, p: &Plan, progress: &dyn Fn
     let mut next_frame = 0i64;
     let capped = p.fps != s.fps;
     let (mut frames, mut last_report) = (0u64, -1i64);
-    let total = (s.seconds * HNS) as i64;
+    let total = p.end - p.start;
     while !(v_done && a_done) {
         if cancel.load(Ordering::SeqCst) {
             return Err("Cancelled".into());
@@ -295,12 +361,14 @@ unsafe fn encode(src: &Path, dst: &Path, s: &Source, p: &Plan, progress: &dyn Fn
         let (stream, sink) = if video { (VIDEO, vs) } else { (AUDIO, as_.unwrap_or(0)) };
         let (mut flags, mut ts, mut sample) = (0u32, 0i64, None);
         r.ReadSample(stream, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample)).map_err(|_| NEEDS.to_string())?;
-        let base = *base.get_or_insert(ts);
-        let t = (ts - base).max(0);
+        let t = ts - *base.get_or_insert(if p.start > 0 { p.start } else { ts });
         if video { v_ts = t } else { a_ts = t }
-        if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+        if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 || (p.cut_end && t >= total) {
             if video { v_done = true } else { a_done = true }
+            continue;
         }
+        if p.start > 0 && t < 0 { continue; }
+        let t = t.max(0);
         if flags & MF_SOURCE_READERF_STREAMTICK.0 as u32 != 0 {
             let _ = w.SendStreamTick(sink, t);
         }
@@ -435,14 +503,22 @@ fn shift_offsets(b: &mut [u8], by: u64) -> bool {
 pub fn transcode(src: &Path, dst: &Path, o: &Value, progress: &dyn Fn(f64), cancel: &AtomicBool) -> R<Value> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    if cancel.load(Ordering::SeqCst) { return Err("Cancelled".into()); }
     start()?;
     let started = std::time::Instant::now();
     let s = unsafe { source(&reader(src, false)?)? };
     unsafe { check_rate(src, &s)? };
     let (mut p, mut warnings) = plan(&s, o)?;
     let original = std::fs::metadata(src).map_err(|e| e.to_string())?.len();
-    let run = |p: &Plan| {
-        let r = unsafe { encode(src, dst, &s, p, progress, cancel) };
+    let mut manager = if p.gpu { unsafe { dxgi().ok() } } else { None };
+    let mut run = |p: &Plan| {
+        if cancel.load(Ordering::SeqCst) { return Err("Cancelled".into()); }
+        let mut r = unsafe { encode(src, dst, &s, p, manager.as_ref(), progress, cancel) };
+        if r.is_err() && manager.is_some() && !cancel.load(Ordering::SeqCst) {
+            manager = None;
+            let _ = std::fs::remove_file(dst);
+            r = unsafe { encode(src, dst, &s, p, None, progress, cancel) };
+        }
         if r.is_err() {
             let _ = std::fs::remove_file(dst);
         }
@@ -457,9 +533,16 @@ pub fn transcode(src: &Path, dst: &Path, o: &Value, progress: &dyn Fn(f64), canc
             warnings.extend(run(&p)?);
         }
     }
+    if cancel.load(Ordering::SeqCst) {
+        let _ = std::fs::remove_file(dst);
+        return Err("Cancelled".into());
+    }
     let mut bytes = std::fs::metadata(dst).map_err(|e| e.to_string())?.len();
     let mut ext = "mp4".to_string();
-    let kept = bytes >= original;
+    // Never undo an explicit edit (especially removing audio) just because the result grew.
+    let edited = p.rotation != s.rotation || p.start > 0 || p.cut_end
+        || (p.audio.is_none() && s.audio.is_some()) || p.hevc;
+    let kept = bytes >= original && !edited;
     if kept {
         // Not smaller: hand back the original unchanged, like images do.
         ext = crate::ext_of(src);
@@ -468,9 +551,11 @@ pub fn transcode(src: &Path, dst: &Path, o: &Value, progress: &dyn Fn(f64), canc
         bytes = original;
     }
     progress(1.0);
-    let (width, height) = if s.rotation % 180 == 90 { (p.h, p.w) } else { (p.w, p.h) };
+    let (width, height) = if kept { (s.w, s.h) } else { (p.w, p.h) };
+    let (width, height) = if p.rotation % 180 == 90 { (height, width) } else { (width, height) };
     Ok(json!({"originalBytes": original, "bytes": bytes, "savings": ((1.0 - bytes as f64 / original as f64) * 1000.0).round() / 10.0,
-        "extension": ext, "width": width, "height": height, "seconds": s.seconds, "keptOriginal": kept, "warnings": warnings,
+        "extension": ext, "width": width, "height": height, "seconds": (p.end - p.start) as f64 / HNS, "start": p.start as f64 / HNS, "dxgi": manager.is_some(), "keptOriginal": kept, "warnings": warnings,
+        "targetMet": o["targetMB"].as_f64().filter(|_| p.quality.is_none()).map(|mb| bytes as f64 <= mb * 1_000_000.0),
         "quality": p.quality, "duration": started.elapsed().as_millis() as u64, "kind": "video"}))
 }
 
@@ -482,39 +567,41 @@ pub fn poster(src: &Path, max: u32) -> R<Vec<u8>> {
         let s = source(&r)?;
         let dw = s.w as f64 * s.par;
         let scale = (max as f64 / dw.max(s.h as f64)).min(1.0);
-        let p = Plan { w: even(dw * scale), h: even(s.h as f64 * scale), fps: s.fps, quality: None, bitrate: 0, audio: None, gpu: false };
+        let p = Plan { w: even(dw * scale), h: even(s.h as f64 * scale), fps: s.fps, quality: None, bitrate: 0, ..Plan::default() };
         r.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false).map_err(e)?;
         r.SetStreamSelection(VIDEO, true).map_err(e)?;
         r.SetCurrentMediaType(VIDEO, None, &video_type(&MFVideoFormat_NV12, &p)?).map_err(|_| NEEDS.to_string())?;
-        // A moment in, past fades from black.
-        let at = ((s.seconds * 0.1).min(1.0) * HNS) as i64;
-        if at > 0 {
-            let mut pv = PROPVARIANT::default();
-            (*pv.Anonymous.Anonymous).vt = windows::Win32::System::Variant::VT_I8;
-            (*pv.Anonymous.Anonymous).Anonymous.hVal = at;
-            let _ = r.SetCurrentPosition(&GUID::zeroed(), &pv);
+        let mut fallback = None;
+        'positions: for fraction in [0.1, 0.3, 0.5] {
+            let at = (s.seconds * fraction * HNS) as i64;
+            let _ = seek(&r, at);
+            for _ in 0..30 {
+                let (mut flags, mut sample) = (0u32, None);
+                r.ReadSample(VIDEO, 0, None, Some(&mut flags), None, Some(&mut sample)).map_err(|_| NEEDS.to_string())?;
+                if let Some(sample) = sample {
+                    let buf = sample.ConvertToContiguousBuffer().map_err(e)?;
+                    let len = buf.GetCurrentLength().map_err(e)? as usize;
+                    let (mut ptr, mut pitch) = (std::ptr::null_mut(), 0i32);
+                    let b2 = buf.cast::<IMF2DBuffer>().map_err(e)?;
+                    b2.Lock2D(&mut ptr, &mut pitch).map_err(e)?;
+                    let pitch = pitch.unsigned_abs() as usize;
+                    let rows = if pitch > 0 { len * 2 / 3 / pitch } else { 0 };
+                    let data = std::slice::from_raw_parts(ptr, len.min(pitch * rows * 3 / 2));
+                    let px = nv12_to_rgba(data, pitch, rows.max(p.h as usize), p.w, p.h);
+                    let _ = b2.Unlock2D();
+                    let mut img = image::RgbaImage::from_raw(p.w, p.h, px).ok_or("bad frame")?;
+                    img = match s.rotation { 90 => image::imageops::rotate270(&img), 180 => image::imageops::rotate180(&img), 270 => image::imageops::rotate90(&img), _ => img };
+                    let light: u64 = img.pixels().map(|c| (54*c[0] as u64 + 183*c[1] as u64 + 19*c[2] as u64) / 256).sum();
+                    let visible = light > 16 * img.width() as u64 * img.height() as u64;
+                    fallback = Some(img);
+                    if visible { break 'positions; }
+                    break;
+                }
+                if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 { break; }
+            }
         }
-        for _ in 0..30 {
-            let (mut flags, mut sample) = (0u32, None);
-            r.ReadSample(VIDEO, 0, None, Some(&mut flags), None, Some(&mut sample)).map_err(|_| NEEDS.to_string())?;
-            if let Some(sample) = sample {
-                let buf = sample.ConvertToContiguousBuffer().map_err(e)?;
-                let len = buf.GetCurrentLength().map_err(e)? as usize;
-                let (mut ptr, mut pitch) = (std::ptr::null_mut(), 0i32);
-                let b2 = buf.cast::<IMF2DBuffer>().map_err(e)?;
-                b2.Lock2D(&mut ptr, &mut pitch).map_err(e)?;
-                let pitch = pitch.unsigned_abs() as usize;
-                let rows = if pitch > 0 { len * 2 / 3 / pitch } else { 0 };
-                let data = std::slice::from_raw_parts(ptr, len.min(pitch * rows * 3 / 2));
-                let px = nv12_to_rgba(data, pitch, rows.max(p.h as usize), p.w, p.h);
-                let _ = b2.Unlock2D();
-                let mut img = image::RgbaImage::from_raw(p.w, p.h, px).ok_or("bad frame")?;
-                img = match s.rotation { 90 => image::imageops::rotate270(&img), 180 => image::imageops::rotate180(&img), 270 => image::imageops::rotate90(&img), _ => img };
-                return crate::engine::png_fast(&crate::engine::Pixels { width: img.width(), height: img.height(), data: img.into_raw() });
-            }
-            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
-                break;
-            }
+        if let Some(img) = fallback {
+            return crate::engine::png_fast(&crate::engine::Pixels { width: img.width(), height: img.height(), data: img.into_raw() });
         }
         Err(NEEDS.into())
     }
@@ -559,6 +646,15 @@ mod tests {
         assert!((out["seconds"].as_f64().unwrap() - 2.0).abs() < 0.15, "{out}");
         assert_eq!(out["height"], 120, "capped at 120p: {out}");
         assert!(poster(&src, 64).unwrap().starts_with(b"\x89PNG"));
+        let source = unsafe { source(&reader(&src, false).unwrap()).unwrap() };
+        let large = Source { w: 3840, h: 2160, ..source };
+        let balanced = plan(&large, &json!({})).unwrap().0;
+        assert_eq!((balanced.w, balanced.h, balanced.quality, balanced.cut_end), (1920, 1080, Some(45), false));
+        let edit = transcode(&src, &dst, &json!({"start":0.5,"end":1.5,"rotate":true,"gpu":false}), &|_| {}, &AtomicBool::new(false)).unwrap();
+        let out = probe(&dst).unwrap();
+        assert_eq!(out["width"], 240, "{edit}");
+        assert!((out["seconds"].as_f64().unwrap() - 1.0).abs() < 0.1, "{out}");
+        assert!(transcode(&src, &dst, &json!({"start":3}), &|_| {}, &AtomicBool::new(false)).is_err());
         let cancelled = transcode(&src, &dir.join("c.mp4"), &json!({}), &|_| {}, &AtomicBool::new(true));
         assert!(cancelled.is_err() && !dir.join("c.mp4").exists());
         let _ = std::fs::remove_dir_all(&dir);
@@ -567,7 +663,7 @@ mod tests {
     /// Moving gradient at 30 fps, H.264 at a high bitrate, the way a phone writes it.
     unsafe fn make_clip(path: &Path, w: u32, h: u32, frames: u32) {
         start().unwrap();
-        let p = Plan { w, h, fps: (30, 1), quality: None, bitrate: 8_000_000, audio: None, gpu: false };
+        let p = Plan { w, h, fps: (30, 1), quality: None, bitrate: 8_000_000, ..Plan::default() };
         let wr = MFCreateSinkWriterFromURL(&HSTRING::from(path.as_os_str()), None::<&IMFByteStream>, None::<&IMFAttributes>).unwrap();
         let out = video_type(&MFVideoFormat_H264, &p).unwrap();
         out.SetUINT32(&MF_MT_AVG_BITRATE, p.bitrate).unwrap();

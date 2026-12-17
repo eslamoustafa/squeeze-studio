@@ -19,7 +19,21 @@ const IMAGE_BASE: &str = "http://squeeze.localhost";
 pub const VALID: &[&str] = &["mp4", "m4v", "mov", "3gp", "3g2", "mkv", "webm", "avi", "wmv", "asf", "mts", "m2ts", "ts", "jpg", "jpeg", "png", "webp", "avif", "heic", "heif", "jxl", "bmp", "tif", "tiff", "gif", "svg", "pdf", "psd", "psb", "jxr", "wdp", "hdp", "ico", "tga", "qoi", "hdr", "dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr", "iiq", "erf", "mrw", "dcr", "kdc", "mos", "rwl"];
 const BROWSER_READABLE: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "bmp", "pdf"];
 
+#[derive(Default)]
+struct Stop {
+    flag: AtomicBool,
+    wake: tokio::sync::Notify,
+}
+
+impl Stop {
+    fn request(&self) {
+        self.flag.store(true, Ordering::SeqCst);
+        self.wake.notify_one();
+    }
+}
+
 struct Item {
+    stop: Arc<Stop>,
     id: String,
     name: String,
     path: PathBuf,
@@ -62,7 +76,6 @@ struct Studio {
     temp: PathBuf,
     mica: bool,
     cancelled: AtomicBool,
-    cancel: tokio::sync::Notify,
 }
 
 impl Studio {
@@ -167,7 +180,7 @@ fn test_dialog(key: &str) -> Option<Value> {
     Some(v[key].clone())
 }
 
-async fn pick(app: &AppHandle, folder: bool, multiple: bool) -> Option<Vec<PathBuf>> {
+async fn pick(app: &AppHandle, filters: Option<[String; 3]>) -> Option<Vec<PathBuf>> {
     if let Some(v) = test_dialog("open") {
         return v.as_array().map(|a| a.iter().filter_map(|p| p.as_str().map(PathBuf::from)).collect());
     }
@@ -178,12 +191,12 @@ async fn pick(app: &AppHandle, folder: bool, multiple: bool) -> Option<Vec<PathB
             d = d.set_parent(&w);
         }
         let to_paths = |v: Vec<tauri_plugin_dialog::FilePath>| v.into_iter().filter_map(|p| p.into_path().ok()).collect();
-        if folder {
-            d.blocking_pick_folder().and_then(|p| p.into_path().ok()).map(|p| vec![p])
-        } else if multiple {
-            d.add_filter("Images, PDFs and videos", VALID).blocking_pick_files().map(to_paths)
+        if let Some([all, images, videos]) = filters {
+            let stills: Vec<_> = VALID.iter().copied().filter(|e| *e != "pdf" && !video::EXTS.contains(e)).collect();
+            d.add_filter(all, VALID).add_filter(images, &stills).add_filter("PDF", &["pdf"])
+                .add_filter(videos, video::EXTS).blocking_pick_files().map(to_paths)
         } else {
-            None
+            d.blocking_pick_folder().and_then(|p| p.into_path().ok()).map(|p| vec![p])
         }
     })
     .await
@@ -212,7 +225,7 @@ async fn save_dialog(app: &AppHandle, default: String, ext: String) -> Option<Pa
 
 async fn add_paths(app: &AppHandle, st: &Arc<Studio>, paths: Vec<PathBuf>) -> R<Value> {
     if st.lock().active {
-        return Err("Wait for compression to finish before adding images.".into());
+        return Err("Wait for compression to finish before adding files.".into());
     }
     if paths.len() > 2000 {
         return Err("Choose up to 2000 files at a time.".into());
@@ -241,7 +254,7 @@ async fn add_paths(app: &AppHandle, st: &Arc<Studio>, paths: Vec<PathBuf>) -> R<
             {
                 let inner = st.lock();
                 if inner.items.len() >= 2000 {
-                    return Err("Queue limit is 2000 images.".into());
+                    return Err("Queue limit is 2000 files.".into());
                 }
                 if inner.items.iter().any(|i| i.source.as_deref() == Some(p.as_path())) {
                     return Ok(None);
@@ -266,7 +279,7 @@ async fn add_paths(app: &AppHandle, st: &Arc<Studio>, paths: Vec<PathBuf>) -> R<
                 }
             };
             let pasted = p.starts_with(&st.temp);
-            let item = Item { id, name: name.clone(), path: snapshot, source: (!pasted).then(|| p.clone()), meta, status: "ready", result: Value::Null, error: None, screen: None, original: None, output: None, output_screen: None };
+            let item = Item { stop: Arc::default(), id, name: name.clone(), path: snapshot, source: (!pasted).then(|| p.clone()), meta, status: "ready", result: Value::Null, error: None, screen: None, original: None, output: None, output_screen: None };
             let v = item.serial();
             st.lock().items.push(item);
             emit(app, json!({"type": "imported", "item": v}));
@@ -292,8 +305,8 @@ async fn import(app: AppHandle, st: State<'_, Arc<Studio>>, paths: Vec<String>) 
 }
 
 #[tauri::command]
-async fn pick_files(app: AppHandle, st: State<'_, Arc<Studio>>) -> R<Value> {
-    match pick(&app, false, true).await {
+async fn pick_files(app: AppHandle, st: State<'_, Arc<Studio>>, filters: [String; 3]) -> R<Value> {
+    match pick(&app, Some(filters)).await {
         Some(p) => add_paths(&app, &st, p).await,
         None => Ok(json!({"cancelled": true})),
     }
@@ -301,7 +314,7 @@ async fn pick_files(app: AppHandle, st: State<'_, Arc<Studio>>) -> R<Value> {
 
 #[tauri::command]
 async fn pick_folder(app: AppHandle, st: State<'_, Arc<Studio>>) -> R<Value> {
-    match pick(&app, true, false).await {
+    match pick(&app, None).await {
         Some(p) => add_paths(&app, &st, p).await,
         None => Ok(json!({"cancelled": true})),
     }
@@ -462,14 +475,16 @@ async fn process(app: AppHandle, st: State<'_, Arc<Studio>>, ids: Vec<String>, o
         if ids.len() > 2000 || !options.is_object() {
             return Err("Invalid compression request.".into());
         }
+        st.cancelled.store(false, Ordering::SeqCst);
         inner.active = true;
     }
-    st.cancelled.store(false, Ordering::SeqCst);
     let jobs: Vec<String> = {
         let mut inner = st.lock();
         let mut jobs = vec![];
         for id in &ids {
             if let Some(i) = inner.items.iter_mut().find(|i| &i.id == id) {
+                if i.status == "queued" { continue; }
+                i.stop = Arc::default();
                 i.status = "queued";
                 i.result = Value::Null;
                 i.error = None;
@@ -529,11 +544,8 @@ async fn process_one(app: &AppHandle, st: &Arc<Studio>, id: &str, options: &Arc<
             }
         }
     };
-    let notified = st.cancel.notified();
-    tokio::pin!(notified);
-    notified.as_mut().enable();
-    let (path, is_video) = match st.lock().items.iter().find(|i| i.id == id) {
-        Some(i) => (i.path.clone(), i.meta["kind"] == "video"),
+    let (path, is_video, stop) = match st.lock().items.iter().find(|i| i.id == id) {
+        Some(i) => (i.path.clone(), i.meta["kind"] == "video", i.stop.clone()),
         None => return,
     };
     if st.cancelled.load(Ordering::SeqCst) {
@@ -543,13 +555,13 @@ async fn process_one(app: &AppHandle, st: &Arc<Studio>, id: &str, options: &Arc<
     emit_item(app, st, id);
     let opts = options.clone();
     if is_video {
-        return process_video(app, st, id, path, &opts["video"], set).await;
+        return process_video(app, st, id, path, &opts["video"], stop, set).await;
     }
     let job = tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| compress_any(&b, &opts)));
     // Cancel answers at once; an encode already running finishes in the background and is dropped.
     let r = tokio::select! {
         r = job => r.map_err(|e| e.to_string()).and_then(|r| r),
-        _ = &mut notified => return set("ready", None, None, None),
+        _ = stop.wake.notified() => return set("ready", None, None, None),
     };
     if st.cancelled.load(Ordering::SeqCst) {
         return set("ready", None, None, None);
@@ -582,12 +594,12 @@ async fn process_one(app: &AppHandle, st: &Arc<Studio>, id: &str, options: &Arc<
 }
 
 /// Videos go file to file, never through memory, and report how far along they are.
-async fn process_video(app: &AppHandle, st: &Arc<Studio>, id: &str, path: PathBuf, opts: &Value, set: impl Fn(&'static str, Option<Value>, Option<String>, Option<(PathBuf, Option<PathBuf>)>)) {
+async fn process_video(app: &AppHandle, st: &Arc<Studio>, id: &str, path: PathBuf, opts: &Value, stop: Arc<Stop>, set: impl Fn(&'static str, Option<Value>, Option<String>, Option<(PathBuf, Option<PathBuf>)>)) {
     let dest = st.temp.join(format!("{id}.mp4"));
-    let (a, s, i, o, d) = (app.clone(), st.clone(), id.to_string(), opts.clone(), dest.clone());
+    let (a, i, o, d) = (app.clone(), id.to_string(), opts.clone(), dest.clone());
     let r = tauri::async_runtime::spawn_blocking(move || {
         let progress = |p: f64| emit(&a, json!({"type": "item-progress", "id": i, "progress": p}));
-        video::transcode(&path, &d, &o, &progress, &s.cancelled)
+        video::transcode(&path, &d, &o, &progress, &stop.flag)
     })
     .await
     .map_err(|e| e.to_string())
@@ -614,23 +626,27 @@ async fn process_video(app: &AppHandle, st: &Arc<Studio>, id: &str, path: PathBu
 
 #[tauri::command]
 fn cancel(st: State<'_, Arc<Studio>>) -> Value {
-    if st.lock().active {
+    let inner = st.lock();
+    if inner.active {
         st.cancelled.store(true, Ordering::SeqCst);
-        st.cancel.notify_waiters();
+        for item in &inner.items { item.stop.request(); }
     }
     json!({"ok": true})
 }
 
 #[tauri::command]
+fn cancel_item(st: State<'_, Arc<Studio>>, id: String) -> R<Value> {
+    remove(st, vec![id])
+}
+
+#[tauri::command]
 fn remove(st: State<'_, Arc<Studio>>, ids: Vec<String>) -> R<Value> {
     let mut inner = st.lock();
-    if inner.active {
-        return Err("Stop processing before removing images.".into());
-    }
     inner.items.retain(|i| {
         if !ids.contains(&i.id) {
             return true;
         }
+        i.stop.request();
         for p in [Some(&i.path), i.original.as_ref(), i.screen.as_ref().and_then(|s| s.as_ref()), i.output.as_ref(), i.output_screen.as_ref()].into_iter().flatten() {
             let _ = std::fs::remove_file(p);
         }
@@ -663,7 +679,7 @@ async fn save(app: AppHandle, st: State<'_, Arc<Studio>>, kind: String, ids: Vec
             .collect()
     };
     if chosen.is_empty() {
-        return Err("Compress an image before saving.".into());
+        return Err("Compress a file before saving.".into());
     }
     // Extra widths are encoded now, from the original, with the same settings.
     let sizes: Vec<u32> = sizes.unwrap_or_default().into_iter().filter(|w| (16..=engine::MAX_DIM).contains(w)).take(8).collect();
@@ -711,7 +727,7 @@ async fn save(app: AppHandle, st: State<'_, Arc<Studio>>, kind: String, ids: Vec
             Ok(json!({"count": count, "skipped": skipped, "path": last}))
         }
         "folder" => {
-            let Some(dir) = pick(&app, true, false).await.and_then(|v| v.into_iter().next()) else { return Ok(json!({"cancelled": true})) };
+            let Some(dir) = pick(&app, None).await.and_then(|v| v.into_iter().next()) else { return Ok(json!({"cancelled": true})) };
             let mut last = None;
             for (name, out, ..) in &chosen {
                 last = Some(copy_unique(&dir, name, out)?);
@@ -784,7 +800,7 @@ async fn watch(app: AppHandle, st: State<'_, Arc<Studio>>, options: Option<Value
         return Ok(json!({"watching": false}));
     }
     let options = options.filter(Value::is_object).ok_or("Missing settings.")?;
-    let Some(dir) = pick(&app, true, false).await.and_then(|v| v.into_iter().next()) else { return Ok(json!({"cancelled": true})) };
+    let Some(dir) = pick(&app, None).await.and_then(|v| v.into_iter().next()) else { return Ok(json!({"cancelled": true})) };
     let flag = Arc::new(AtomicBool::new(false));
     st.lock().watching = Some(flag.clone());
     let (app2, dir2) = (app.clone(), dir.clone());
@@ -898,7 +914,7 @@ fn appearance(app: AppHandle, st: State<'_, Arc<Studio>>, theme: String) -> R<Va
 #[tauri::command]
 fn bootstrap(app: AppHandle, st: State<'_, Arc<Studio>>) -> Value {
     let inner = st.lock();
-    json!({"prefs": inner.prefs, "formats": engine::formats(), "version": app.package_info().version.to_string(), "portable": true, "shellMenu": cli::shell_menu_installed(), "items": inner.items.iter().map(Item::serial).collect::<Vec<_>>()})
+    json!({"prefs": inner.prefs, "hevc": video::has_hevc(), "formats": engine::formats(), "version": app.package_info().version.to_string(), "portable": true, "shellMenu": cli::shell_menu_installed(), "items": inner.items.iter().map(Item::serial).collect::<Vec<_>>()})
 }
 
 #[tauri::command]
@@ -994,7 +1010,7 @@ fn main() {
                 responder.respond(res.expect("valid response"));
             });
         })
-        .invoke_handler(tauri::generate_handler![ready, appearance, bootstrap, pick_files, pick_folder, import, paste_files, stash_paste, preview, process, cancel, remove, save, preferences, reveal, watch, shell_menu, check_update, open_releases])
+        .invoke_handler(tauri::generate_handler![ready, appearance, bootstrap, pick_files, pick_folder, import, paste_files, stash_paste, preview, process, cancel, cancel_item, remove, save, preferences, reveal, watch, shell_menu, check_update, open_releases])
         .setup(|app| {
             let handle = app.handle().clone();
             let temp = std::env::temp_dir().join(format!("squeeze-studio-{}", uuid::Uuid::new_v4()));
@@ -1006,7 +1022,7 @@ fn main() {
             let lang = prefs["language"].as_str().filter(|l| LANGUAGES.contains(l)).unwrap_or("en");
             let boot = json!({"theme": theme, "language": lang, "mica": mica, "accent": prefs["accent"], "reduceMotion": prefs["reduceMotion"]});
             let bridge = include_str!("bridge.js").replace("__BOOT__", &boot.to_string());
-            app.manage(Arc::new(Studio { inner: Mutex::new(Inner { prefs, pref_path, ..Default::default() }), temp, mica, cancelled: AtomicBool::new(false), cancel: tokio::sync::Notify::new() }));
+            app.manage(Arc::new(Studio { inner: Mutex::new(Inner { prefs, pref_path, ..Default::default() }), temp, mica, cancelled: AtomicBool::new(false) }));
 
             let mut b = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
                 .title("Squeeze Studio")
@@ -1044,7 +1060,7 @@ fn main() {
                 }
                 api.prevent_close();
                 let ar = st.ar();
-                let (msg, keep, close) = if ar { ("ضغط الصور ما زال يعمل. إغلاق البرنامج؟", "متابعة الضغط", "إغلاق البرنامج") } else { ("Images are still processing. Close the app?", "Keep processing", "Close app") };
+                let (msg, keep, close) = if ar { ("لسه بنضغط الملفات. إغلاق البرنامج؟", "متابعة الضغط", "إغلاق البرنامج") } else { ("Files are still processing. Close the app?", "Keep processing", "Close app") };
                 std::thread::spawn(move || {
                     use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
                     let keep_going = app.dialog().message(msg).kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancelCustom(keep.into(), close.into())).blocking_show();

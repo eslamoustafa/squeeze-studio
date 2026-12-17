@@ -2,7 +2,7 @@
 // Usage: SQUEEZE_PDF=<a real PDF> node scripts/pdf-smoke.cjs
 const fs = require('node:fs/promises'), path = require('node:path'), assert = require('node:assert/strict');
 const { launch, waitForFile } = require('./tauri-harness.cjs');
-const root = path.join(__dirname, '..'), work = path.join(root, 'qa', 'pdf-' + Date.now());
+const root = path.join(__dirname, '..'), work = path.join(process.env.SQUEEZE_QA || path.join(root, 'qa'), 'pdf-' + Date.now());
 
 (async () => {
   const src = process.env.SQUEEZE_PDF;

@@ -52,7 +52,7 @@ pub fn parse(args: &[String]) -> Result<(Value, Vec<PathBuf>, Option<PathBuf>, S
     let mut o = last_options().unwrap_or_else(|| preset("balanced").unwrap());
     let (mut paths, mut out, mut name) = (vec![], None, "-squeezed".to_string());
     let mut vid = o["video"].clone();
-    if !vid.is_object() {
+    if !vid.is_object() || args.windows(2).any(|a| a[0] == "--preset" && a[1] != "last") {
         vid = json!({});
     }
     let mut it = args.iter();
@@ -235,7 +235,7 @@ pub fn watch_loop(dir: &Path, o: &Value, stop: &AtomicBool, emit: impl Fn(Value)
 const MENU_TYPES: &[&str] = &[".jpg", ".jpeg", ".png", ".webp", ".avif", ".heic", ".heif", ".gif", ".bmp", ".tif", ".tiff", ".jxl", ".svg", ".pdf", ".psd", ".psb", ".jxr", ".ico", ".tga", ".dng", ".cr2", ".cr3", ".nef", ".arw", ".raf", ".orf", ".rw2"];
 
 fn menu_keys() -> Vec<String> {
-    MENU_TYPES.iter().map(|t| format!(r"HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\{t}\shell\SqueezeStudio")).chain([r"HKEY_CURRENT_USER\Software\Classes\Directory\shell\SqueezeStudio".to_string()]).collect()
+    MENU_TYPES.iter().map(|t| t.to_string()).chain(video::EXTS.iter().map(|e| format!(".{e}"))).map(|t| format!(r"HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\{t}\shell\SqueezeStudio")).chain([r"HKEY_CURRENT_USER\Software\Classes\Directory\shell\SqueezeStudio".to_string()]).collect()
 }
 
 /// The .reg text that adds (or removes) the menu entry for every supported file type and for folders.
@@ -308,6 +308,7 @@ mod tests {
         let r = menu_reg(true, Path::new(r"C:\Apps\SqueezeStudio.exe"), false);
         assert!(r.contains(r#"@="\"C:\\Apps\\SqueezeStudio.exe\" compress \"%1\"""#));
         assert!(r.contains(r"\SystemFileAssociations\.heic\shell\SqueezeStudio]"));
+        for ext in video::EXTS { assert!(r.contains(&format!(r"\SystemFileAssociations\.{ext}\shell\SqueezeStudio]"))); }
         assert!(menu_reg(false, Path::new("x"), false).contains(r"[-HKEY_CURRENT_USER\Software\Classes\Directory\shell\SqueezeStudio]"));
     }
 
