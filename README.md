@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/eslamoustafa/squeeze-studio/releases/latest/download/SqueezeStudio.exe"><img src="docs/buttons/stable.svg" alt="Download stable 3.4.0 for Windows x64" width="176" height="28"></a>
-  <a href="https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.2/SqueezeStudio.exe"><img src="docs/buttons/beta.svg" alt="Download 4.0.0-beta.2 for Windows x64 with video compression" width="205" height="28"></a>
+  <a href="https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.3/SqueezeStudio.exe"><img src="docs/buttons/beta.svg" alt="Download 4.0.0-beta.3 for Windows x64 with video compression" width="205" height="28"></a>
   <a href="https://github.com/eslamoustafa/squeeze-studio/releases"><img src="docs/buttons/releases.svg" alt="All releases, notes and SHA-256 checksums" width="196" height="28"></a>
 </p>
 
@@ -24,7 +24,7 @@
 | Which version should I download? | Best for | Windows 10 / 11 · 64-bit |
 |---|---|---|
 | **[Stable 3.4.0](https://github.com/eslamoustafa/squeeze-studio/releases/latest)** | Everyday use with images, PDFs, PSDs and PSBs | [Download EXE · 32.5 MB](https://github.com/eslamoustafa/squeeze-studio/releases/latest/download/SqueezeStudio.exe) |
-| **[Beta 4.0.0-beta.2](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.2)** | Everything in stable, plus video and per-file cancellation | [Download EXE · 32.6 MB](https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.2/SqueezeStudio.exe) |
+| **[Beta 4.0.0-beta.3](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.3)** | Everything in stable, plus video and per-file cancellation | [Download EXE · 31.2 MB](https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.3/SqueezeStudio.exe) |
 
 Both downloads are named `SqueezeStudio.exe`. **Put them in separate folders** to keep their settings separate. The in-app update check follows stable releases.
 
@@ -92,7 +92,7 @@ These are examples where reducing embedded media or converting uncompressed data
 
 ## Video beta
 
-[Download the video beta](https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.2/SqueezeStudio.exe) · [Release notes](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.2) · [Video source](https://github.com/eslamoustafa/squeeze-studio/tree/video-4.0)
+[Download the video beta](https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.3/SqueezeStudio.exe) · [Release notes](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.3) · [Video source](https://github.com/eslamoustafa/squeeze-studio/tree/video-4.0)
 
 - **Start with Balanced.** It caps the shorter side at 1080 pixels by default. Choose **High quality** or adjust resolution to retain 4K.
 - **Choose a codec.** H.264 is the default. HEVC appears on PCs with a compatible hardware encoder. It can save space, but some browsers cannot play it.
@@ -114,7 +114,7 @@ These are examples where reducing embedded media or converting uncompressed data
 <details>
 <summary>Verify a download</summary>
 
-The current downloads are unsigned, so Windows SmartScreen may display a warning. Get `SHA256SUMS.txt` from the matching [stable](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v3.4.0) or [beta](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.2) release. Compare its value with the output of this command in the download folder.
+The current downloads are unsigned, so Windows SmartScreen may display a warning. Get `SHA256SUMS.txt` from the matching [stable](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v3.4.0) or [beta](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.3) release. Compare its value with the output of this command in the download folder.
 
 ```powershell
 Get-FileHash .\SqueezeStudio.exe -Algorithm SHA256
@@ -184,6 +184,7 @@ These are individual examples. Savings depend on the embedded images and their e
 
 ## What's new
 
+- **[4.0.0-beta.3](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.3)** makes 1–2 GB Photoshop files finish in seconds, accepts PSDs over 100 megapixels, restores the stable look and makes the window buttons and Settings respond instantly.
 - **[4.0.0-beta.2](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.2)** adds video compression, hardware acceleration, trimming, HEVC where available, and per-file cancellation.
 - **[3.4.0 stable](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v3.4.0)** adds JPEG XR and Radiance HDR, camera RAW, ICO, TGA and QOI.
 - **[Earlier releases](https://github.com/eslamoustafa/squeeze-studio/releases)** cover PDF and Photoshop support, JPEG XL, custom presets, watch folders, languages and manual update checks.
