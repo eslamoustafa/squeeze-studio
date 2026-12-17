@@ -60,6 +60,8 @@
     shellMenu: enable => call('shell_menu', { enable }),
     preferences: prefs => call('preferences', { prefs }),
     reveal: path => call('reveal', { path }),
+    checkUpdate: () => call('check_update'),
+    openReleases: () => call('open_releases'),
     onEvent: callback => { let stop = () => {}; T().event.listen('studio-event', e => callback(e.payload)).then(u => { stop = u; }); return () => stop(); },
   });
 

@@ -725,6 +725,57 @@ fn ready(app: AppHandle) -> Value {
     json!({"ok": true})
 }
 
+// ---------- updates: only when the user clicks Check for updates ----------
+
+const RELEASES_PAGE: &str = "https://github.com/eslamoustafa/squeeze-studio/releases/latest";
+const RELEASES_API: &str = "https://api.github.com/repos/eslamoustafa/squeeze-studio/releases/latest";
+
+/// True when `latest` is a higher dotted version than `current` (3.10.0 > 3.9.1).
+fn is_newer(latest: &str, current: &str) -> bool {
+    let parts = |s: &str| s.split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    parts(latest) > parts(current)
+}
+
+/// Reads the latest release's version number from GitHub. Nothing is downloaded or run.
+#[tauri::command]
+async fn check_update(app: AppHandle) -> R<Value> {
+    let current = app.package_info().version.to_string();
+    let agent = format!("SqueezeStudio/{current}");
+    let latest = tauri::async_runtime::spawn_blocking(move || -> R<String> {
+        use std::io::Read;
+        let res = ureq::get(RELEASES_API).set("User-Agent", &agent).set("Accept", "application/vnd.github+json").timeout(std::time::Duration::from_secs(10)).call().map_err(|e| e.to_string())?;
+        let body: Value = serde_json::from_reader(res.into_reader().take(1 << 20)).map_err(|e| e.to_string())?;
+        let tag = body["tag_name"].as_str().unwrap_or("").trim_start_matches('v').to_string();
+        // Only a plain version number is ever shown in the interface.
+        if tag.is_empty() || tag.len() > 20 || !tag.chars().all(|c| c.is_ascii_digit() || c == '.') {
+            return Err("No usable release found".into());
+        }
+        Ok(tag)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(json!({"current": current, "newer": is_newer(&latest, &current), "latest": latest}))
+}
+
+/// Opens the releases page in the default browser; the address is fixed here, never taken from the network.
+#[tauri::command]
+fn open_releases() -> Value {
+    let _ = std::process::Command::new("explorer").arg(RELEASES_PAGE).spawn();
+    json!({"ok": true})
+}
+
+#[cfg(test)]
+mod update_tests {
+    #[test]
+    fn compares_versions_numerically() {
+        assert!(super::is_newer("3.3.0", "3.2.2"));
+        assert!(super::is_newer("3.10.0", "3.9.9"));
+        assert!(super::is_newer("4.0", "3.99.99"));
+        assert!(!super::is_newer("3.3.0", "3.3.0"));
+        assert!(!super::is_newer("3.2.9", "3.3.0"));
+    }
+}
+
 /// Interface languages, as in ui/app.js.
 const LANGUAGES: &[&str] = &["en", "ar", "es", "fr", "de", "pt", "it", "ru", "tr", "zh", "ja", "ko", "hi", "id", "fa"];
 
@@ -826,7 +877,7 @@ fn main() {
                 responder.respond(res.expect("valid response"));
             });
         })
-        .invoke_handler(tauri::generate_handler![ready, appearance, bootstrap, pick_files, pick_folder, import, paste_files, stash_paste, preview, process, cancel, remove, save, preferences, reveal, watch, shell_menu])
+        .invoke_handler(tauri::generate_handler![ready, appearance, bootstrap, pick_files, pick_folder, import, paste_files, stash_paste, preview, process, cancel, remove, save, preferences, reveal, watch, shell_menu, check_update, open_releases])
         .setup(|app| {
             let handle = app.handle().clone();
             let temp = std::env::temp_dir().join(format!("squeeze-studio-{}", uuid::Uuid::new_v4()));

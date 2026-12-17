@@ -93,6 +93,7 @@ Photoshop files grow over time, partly because of a hidden "document history" li
 
 ## What's new
 
+- **3.3.0:** **Check for updates** in Settings › About. It asks GitHub for the latest version only when you click it, and opens the download page in your browser.
 - **3.2.2:** A cleaner Settings page: notes line up with their settings, every language in the list sits evenly, and opening it no longer outlines the first item. Tidier help text and fresh screenshots.
 - **3.2.1:** Settings is now a single page. Appearance, Language, General and About scroll together, and the side menu jumps to each section and follows as you scroll.
 - **3.2.0:** Photoshop (PSD and PSB) shrinking, JPEG XL output, the interface in 15 languages, a Settings screen with themes and accent colours, the similarity score and "Looks the same" preset, camera data options, HEIC and SVG, filename templates and extra widths, a watch folder, the Explorer menu and a command line.
@@ -134,7 +135,7 @@ Presets: `balanced`, `quality`, `small`, `lossless`, `web`, `looks-same`, and `l
 
 ## Privacy and security
 
-- **Fully offline.** The app makes no network requests and has no telemetry. Images never leave your computer.
+- **Offline.** The app has no telemetry and your files never leave your computer. It goes online only when you click **Check for updates** in Settings › About, and then only to read the latest version number from GitHub; downloading stays in your browser.
 - **Locked-down window.** The interface runs under a strict Content Security Policy and can only reach a small set of local commands; images are served from a private local address.
 - **Your files stay untouched.** Compression works on a private copy of each file, and saving only ever creates new files.
 - **Open source.** All of the code is here to read and build yourself.

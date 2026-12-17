@@ -49,6 +49,7 @@ function translate(){
   document.documentElement.lang=language;document.documentElement.dir=isRtl()?'rtl':'ltr';document.documentElement.classList.toggle('rtl',isRtl());
   for(const e of document.querySelectorAll('[data-t]'))e.textContent=t(e.dataset.t);
   for(const e of document.querySelectorAll('[data-tip]')){e.title=t(e.dataset.tip);e.setAttribute('aria-label',t(e.dataset.tip));}
+  renderUpdate();
   $('beforeImage').alt=t('originalView');$('afterImage').alt=t('outputView');renderAdvanced();syncSettings();renderQueue();renderStats();
 }
 function syncSettings(){
@@ -251,6 +252,15 @@ api.onEvent(async e=>{
 });
 $('addFiles').onclick=$('browse').onclick=()=>importImages('files');$('addFolder').onclick=()=>importImages('folder');
 $('langList').innerHTML=LANGS.map(([c,n,e])=>'<button type="button" class="lang-option" role="radio" data-lang="'+c+'" lang="'+c+'"'+(RTL.includes(c)?' dir="rtl"':'')+'>'+esc(n)+(n===e?'':'<small lang="en" dir="ltr">'+esc(e)+'</small>')+'</button>').join('');
+// Updates: GitHub is asked only when the user clicks; downloading stays in the browser.
+let update=null;
+function renderUpdate(){const s=$('updateStatus'),b=$('checkUpdates');s.className='update-status';b.classList.toggle('primary',update?.state==='newer');b.dataset.t=update?.state==='newer'?'downloadUpdate':'checkUpdates';b.textContent=t(b.dataset.t);b.disabled=update?.state==='checking';
+  if(!update){s.textContent='';return;}
+  if(update.state==='checking')s.textContent=t('checkingUpdates');
+  else if(update.state==='newer'){s.textContent=t('updateAvailable').replace('{v}',update.latest);s.classList.add('newer');}
+  else if(update.state==='latest')s.textContent=t('upToDate')+' ('+update.current+')';
+  else{s.textContent=t('updateFailed');s.classList.add('error');}}
+$('checkUpdates').onclick=async()=>{if(update?.state==='newer'){api.openReleases();return;}update={state:'checking'};renderUpdate();const r=await api.checkUpdate();update=r.error?{state:'failed'}:{state:r.newer?'newer':'latest',latest:r.latest,current:r.current};renderUpdate();};
 $('settingsBtn').onclick=()=>{syncSettingsDialog();$('settingsDialog').showModal();$('settingsPanes').scrollTop=0;markPane('appearance');};$('closeSettings').onclick=()=>closeDialog($('settingsDialog'));
 // All settings sit on one scrolling page; the side menu jumps to a section and follows the scroll.
 const paneLinks=[...document.querySelectorAll('.settings-nav [data-pane]')],paneSections=[...document.querySelectorAll('#settingsPanes section')];
