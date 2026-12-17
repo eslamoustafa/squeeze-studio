@@ -4,6 +4,7 @@ mod engine;
 mod meta;
 mod pdf;
 mod psd;
+mod video;
 mod wic;
 
 use serde_json::{json, Value};
@@ -15,7 +16,7 @@ use tauri_plugin_dialog::DialogExt;
 
 type R<T> = Result<T, String>;
 const IMAGE_BASE: &str = "http://squeeze.localhost";
-pub const VALID: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "heic", "heif", "jxl", "bmp", "tif", "tiff", "gif", "svg", "pdf", "psd", "psb", "jxr", "wdp", "hdp", "ico", "tga", "qoi", "hdr", "dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr", "iiq", "erf", "mrw", "dcr", "kdc", "mos", "rwl"];
+pub const VALID: &[&str] = &["mp4", "m4v", "mov", "3gp", "3g2", "mkv", "webm", "avi", "wmv", "asf", "mts", "m2ts", "ts", "jpg", "jpeg", "png", "webp", "avif", "heic", "heif", "jxl", "bmp", "tif", "tiff", "gif", "svg", "pdf", "psd", "psb", "jxr", "wdp", "hdp", "ico", "tga", "qoi", "hdr", "dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr", "iiq", "erf", "mrw", "dcr", "kdc", "mos", "rwl"];
 const BROWSER_READABLE: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "bmp", "pdf"];
 
 struct Item {
@@ -115,6 +116,27 @@ pub fn output_name(template: &str, stem: &str, result: &Value) -> String {
     safe_name(&format!("{base}.{ext}"))
 }
 
+/// Copies a finished file to a free name in `dir` without loading it into memory.
+pub fn copy_unique(dir: &Path, name: &str, from: &Path) -> R<PathBuf> {
+    let reserved = write_unique(dir, name, &[])?;
+    std::fs::copy(from, &reserved).map_err(|e| {
+        let _ = std::fs::remove_file(&reserved);
+        e.to_string()
+    })?;
+    Ok(reserved)
+}
+
+/// Moves a finished file to a free name in `dir`, never replacing anything already there.
+pub fn move_unique(dir: &Path, name: &str, from: &Path) -> R<PathBuf> {
+    // Reserve the name with an empty file, then put the real one in its place.
+    let reserved = write_unique(dir, name, &[])?;
+    std::fs::rename(from, &reserved).or_else(|_| std::fs::copy(from, &reserved).map(|_| ()).and_then(|_| std::fs::remove_file(from))).map_err(|e| {
+        let _ = std::fs::remove_file(&reserved);
+        e.to_string()
+    })?;
+    Ok(reserved)
+}
+
 /// Exclusive creation: never overwrites an original or an earlier result.
 pub fn write_unique(dir: &Path, name: &str, data: &[u8]) -> R<PathBuf> {
     use std::io::Write;
@@ -159,7 +181,7 @@ async fn pick(app: &AppHandle, folder: bool, multiple: bool) -> Option<Vec<PathB
         if folder {
             d.blocking_pick_folder().and_then(|p| p.into_path().ok()).map(|p| vec![p])
         } else if multiple {
-            d.add_filter("Images and PDFs", VALID).blocking_pick_files().map(to_paths)
+            d.add_filter("Images, PDFs and videos", VALID).blocking_pick_files().map(to_paths)
         } else {
             None
         }
@@ -227,9 +249,13 @@ async fn add_paths(app: &AppHandle, st: &Arc<Studio>, paths: Vec<PathBuf>) -> R<
             }
             let id = uuid::Uuid::new_v4().to_string();
             let snapshot = st.temp.join(format!("{id}-input.{}", ext_of(&p)));
-            std::fs::copy(&p, &snapshot).map_err(|e| e.to_string())?;
+            // Videos can be gigabytes: a hard link costs nothing when the source is on the same drive.
+            let is_video = video::is_video(&p);
+            if !is_video || std::fs::hard_link(&p, &snapshot).is_err() {
+                std::fs::copy(&p, &snapshot).map_err(|e| e.to_string())?;
+            }
             let snap = snapshot.clone();
-            let meta = tauri::async_runtime::spawn_blocking(move || std::fs::read(&snap).map_err(|e| e.to_string()).and_then(|b| if pdf::is_pdf(&b) { pdf::inspect(&b) } else { engine::inspect(&b) }))
+            let meta = tauri::async_runtime::spawn_blocking(move || if is_video { video::probe(&snap) } else { std::fs::read(&snap).map_err(|e| e.to_string()).and_then(|b| if pdf::is_pdf(&b) { pdf::inspect(&b) } else { engine::inspect(&b) }) })
                 .await
                 .map_err(|e| e.to_string())?;
             let meta = match meta {
@@ -335,6 +361,22 @@ async fn preview(st: State<'_, Arc<Studio>>, id: String) -> R<Value> {
         let url = format!("{IMAGE_BASE}/{id}/original");
         return Ok(json!({"kind": "pdf", "url": url, "full": url, "screenScale": 1}));
     }
+    if meta["kind"] == "video" {
+        // A still frame always; the player too when the window can play the original.
+        if cached.is_none() {
+            let temp = st.temp.join(format!("{id}-screen.png"));
+            let p = path.clone();
+            let s = tauri::async_runtime::spawn_blocking(move || video::poster(&p, engine::SCREEN).ok().and_then(|png| std::fs::write(&temp, png).ok().map(|_| temp)))
+                .await
+                .map_err(|e| e.to_string())?;
+            if let Some(i) = st.lock().items.iter_mut().find(|i| i.id == id) {
+                i.screen = Some(s);
+            }
+        }
+        let base = format!("{IMAGE_BASE}/{id}");
+        let playable = video::PLAYABLE.contains(&ext_of(&path).as_str());
+        return Ok(json!({"kind": "video", "url": playable.then(|| format!("{base}/original")), "poster": format!("{base}/original-screen"), "screenScale": 1}));
+    }
     let screen = match cached {
         Some(s) => s,
         None => {
@@ -372,7 +414,8 @@ fn resolve_image(st: &Studio, id: &str, kind: &str) -> Option<PathBuf> {
         "original-screen" => screen,
         "output-screen" => output_screen,
         "output" => output,
-        "original" if BROWSER_READABLE.contains(&ext_of(&path).as_str()) => Some(path),
+        "original" if BROWSER_READABLE.contains(&ext_of(&path).as_str()) || video::PLAYABLE.contains(&ext_of(&path).as_str()) => Some(path),
+        "original" if video::is_video(&path) => None,
         "original" => original.or_else(|| {
             let png = engine::full_preview(&std::fs::read(&path).ok()?).ok()?;
             let dest = st.temp.join(format!("{id}-original.png"));
@@ -395,6 +438,8 @@ fn mime(p: &Path) -> &'static str {
         "bmp" => "image/bmp",
         "svg" => "image/svg+xml",
         "pdf" => "application/pdf",
+        "mp4" | "m4v" | "mov" => "video/mp4",
+        "webm" => "video/webm",
         _ => "application/octet-stream",
     }
 }
@@ -487,8 +532,8 @@ async fn process_one(app: &AppHandle, st: &Arc<Studio>, id: &str, options: &Arc<
     let notified = st.cancel.notified();
     tokio::pin!(notified);
     notified.as_mut().enable();
-    let path = match st.lock().items.iter().find(|i| i.id == id) {
-        Some(i) => i.path.clone(),
+    let (path, is_video) = match st.lock().items.iter().find(|i| i.id == id) {
+        Some(i) => (i.path.clone(), i.meta["kind"] == "video"),
         None => return,
     };
     if st.cancelled.load(Ordering::SeqCst) {
@@ -497,6 +542,9 @@ async fn process_one(app: &AppHandle, st: &Arc<Studio>, id: &str, options: &Arc<
     set("processing", None, None, None);
     emit_item(app, st, id);
     let opts = options.clone();
+    if is_video {
+        return process_video(app, st, id, path, &opts["video"], set).await;
+    }
     let job = tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| compress_any(&b, &opts)));
     // Cancel answers at once; an encode already running finishes in the background and is dropped.
     let r = tokio::select! {
@@ -528,6 +576,37 @@ async fn process_one(app: &AppHandle, st: &Arc<Studio>, id: &str, options: &Arc<
             result["screenScale"] = json!(screen_scale(&out.info, screen.is_some()));
             result["filename"] = json!(output_name("-squeezed", &stem, &out.info));
             set("done", Some(result), None, Some((dest, screen)));
+        }
+        Err(e) => set("error", None, Some(e), None),
+    }
+}
+
+/// Videos go file to file, never through memory, and report how far along they are.
+async fn process_video(app: &AppHandle, st: &Arc<Studio>, id: &str, path: PathBuf, opts: &Value, set: impl Fn(&'static str, Option<Value>, Option<String>, Option<(PathBuf, Option<PathBuf>)>)) {
+    let dest = st.temp.join(format!("{id}.mp4"));
+    let (a, s, i, o, d) = (app.clone(), st.clone(), id.to_string(), opts.clone(), dest.clone());
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        let progress = |p: f64| emit(&a, json!({"type": "item-progress", "id": i, "progress": p}));
+        video::transcode(&path, &d, &o, &progress, &s.cancelled)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+    if st.cancelled.load(Ordering::SeqCst) {
+        return set("ready", None, None, None);
+    }
+    match r {
+        Ok(info) => {
+            let out = dest.with_extension(info["extension"].as_str().unwrap_or("mp4"));
+            let name = st.lock().items.iter().find(|i| i.id == id).map(|i| i.name.clone()).unwrap_or_default();
+            let stem = Path::new(&name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let mut result = info.clone();
+            let url = format!("{IMAGE_BASE}/{id}/output");
+            result["url"] = json!(url);
+            result["full"] = json!(url);
+            result["screenScale"] = json!(1);
+            result["filename"] = json!(output_name("-squeezed", &stem, &info));
+            set("done", Some(result), None, Some((out, None)));
         }
         Err(e) => set("error", None, Some(e), None),
     }
@@ -592,7 +671,7 @@ async fn save(app: AppHandle, st: State<'_, Arc<Studio>>, kind: String, ids: Vec
         let options = options.filter(Value::is_object).ok_or("Missing settings for extra sizes.")?;
         let jobs: Vec<(String, PathBuf, String, Option<PathBuf>, u64)> = {
             let inner = st.lock();
-            ids.iter().filter_map(|id| inner.items.iter().find(|i| &i.id == id)).filter(|i| i.output.is_some() && i.meta["kind"] != "pdf" && i.meta["format"] != "psd")
+            ids.iter().filter_map(|id| inner.items.iter().find(|i| &i.id == id)).filter(|i| i.output.is_some() && i.meta["kind"] != "pdf" && i.meta["kind"] != "video" && i.meta["format"] != "psd")
                 .map(|i| (i.id.clone(), i.path.clone(), i.name.clone(), i.source.clone(), i.meta["width"].as_u64().unwrap_or(0))).collect()
         };
         for (id, path, name, source, width) in jobs {
@@ -622,7 +701,7 @@ async fn save(app: AppHandle, st: State<'_, Arc<Studio>>, kind: String, ids: Vec
                     skipped += 1;
                     continue;
                 };
-                last = Some(write_unique(dir, name, &read(out)?)?);
+                last = Some(copy_unique(dir, name, out)?);
                 count += 1;
             }
             let Some(last) = last else {
@@ -635,7 +714,7 @@ async fn save(app: AppHandle, st: State<'_, Arc<Studio>>, kind: String, ids: Vec
             let Some(dir) = pick(&app, true, false).await.and_then(|v| v.into_iter().next()) else { return Ok(json!({"cancelled": true})) };
             let mut last = None;
             for (name, out, ..) in &chosen {
-                last = Some(write_unique(&dir, name, &read(out)?)?);
+                last = Some(copy_unique(&dir, name, out)?);
             }
             if let Some(l) = &last {
                 remember(l);
@@ -650,7 +729,14 @@ async fn save(app: AppHandle, st: State<'_, Arc<Studio>>, kind: String, ids: Vec
                 return Err("ZIP export is limited to 128 MB. Use Save to folder for larger batches.".into());
             }
             let Some(target) = save_dialog(&app, default, ext).await else { return Ok(json!({"cancelled": true})) };
-            let content = if zip {
+            if !zip {
+                let dir = target.parent().ok_or("Choose a folder.")?;
+                let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let saved = copy_unique(dir, &name, &chosen[0].1)?;
+                remember(&saved);
+                return Ok(json!({"count": 1, "path": saved}));
+            }
+            let content = {
                 use std::io::Write;
                 let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
                 let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -667,14 +753,12 @@ async fn save(app: AppHandle, st: State<'_, Arc<Studio>>, kind: String, ids: Vec
                     w.write_all(&read(out)?).map_err(|e| e.to_string())?;
                 }
                 w.finish().map_err(|e| e.to_string())?.into_inner()
-            } else {
-                read(&chosen[0].1)?
             };
             let dir = target.parent().ok_or("Choose a folder.")?;
             let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let saved = write_unique(dir, &name, &content)?;
             remember(&saved);
-            Ok(json!({"count": if zip { chosen.len() } else { 1 }, "path": saved}))
+            Ok(json!({"count": chosen.len(), "path": saved}))
         }
     }
 }
@@ -732,8 +816,10 @@ const RELEASES_API: &str = "https://api.github.com/repos/eslamoustafa/squeeze-st
 
 /// True when `latest` is a higher dotted version than `current` (3.10.0 > 3.9.1).
 fn is_newer(latest: &str, current: &str) -> bool {
-    let parts = |s: &str| s.split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
-    parts(latest) > parts(current)
+    // "4.0.0-beta.1" counts as 4.0.0, and comes before 4.0.0 itself.
+    let parts = |s: &str| s.split('-').next().unwrap_or("").split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    let (l, c) = (parts(latest), parts(current));
+    l > c || (l == c && current.contains('-') && !latest.contains('-'))
 }
 
 /// Reads the latest release's version number from GitHub. Nothing is downloaded or run.
@@ -766,6 +852,13 @@ fn open_releases() -> Value {
 
 #[cfg(test)]
 mod update_tests {
+    #[test]
+    fn beta_versions() {
+        assert!(super::is_newer("4.0.0", "4.0.0-beta.1"));
+        assert!(!super::is_newer("3.4.0", "4.0.0-beta.1"));
+        assert!(!super::is_newer("4.0.0-beta.1", "4.0.0"));
+    }
+
     #[test]
     fn compares_versions_numerically() {
         assert!(super::is_newer("3.3.0", "3.2.2"));
@@ -855,6 +948,24 @@ pub fn pref_path() -> PathBuf {
     dir.join(name)
 }
 
+fn serve_range(f: &Path, range: &str) -> Result<tauri::http::Response<Vec<u8>>, tauri::http::Error> {
+    use std::io::{Read, Seek, SeekFrom};
+    let len = std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
+    let (a, b) = range.trim_start_matches("bytes=").split_once('-').unwrap_or(("0", ""));
+    let start: u64 = a.parse().unwrap_or(0);
+    let end = b.parse::<u64>().unwrap_or(u64::MAX).min(len.saturating_sub(1)).min(start + 4 * 1024 * 1024 - 1);
+    let mut body = vec![];
+    let read = std::fs::File::open(f).and_then(|mut file| {
+        file.seek(SeekFrom::Start(start))?;
+        file.take(end + 1 - start).read_to_end(&mut body)
+    });
+    if start >= len || read.is_err() {
+        return tauri::http::Response::builder().status(416).header("content-range", format!("bytes */{len}")).body(vec![]);
+    }
+    tauri::http::Response::builder().status(206).header("content-type", mime(f)).header("accept-ranges", "bytes")
+        .header("content-range", format!("bytes {start}-{end}/{len}")).header("cache-control", "no-store").body(body)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("compress") {
@@ -870,9 +981,15 @@ fn main() {
                 let mut parts = path.trim_start_matches('/').splitn(2, '/');
                 let (id, kind) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
                 let file = resolve_image(&st, id, kind);
-                let res = match file.as_ref().and_then(|f| std::fs::read(f).ok().map(|b| (f, b))) {
-                    Some((f, body)) => tauri::http::Response::builder().header("content-type", mime(f)).header("cache-control", "no-store").body(body),
-                    None => tauri::http::Response::builder().status(404).body(b"Not found".to_vec()),
+                let range = request.headers().get("range").and_then(|v| v.to_str().ok()).map(str::to_string);
+                let res = match (file, range) {
+                    // Video players ask for pieces; answer at most 4 MB at a time.
+                    (Some(f), Some(r)) => serve_range(&f, &r),
+                    (Some(f), None) => match std::fs::read(&f) {
+                        Ok(body) => tauri::http::Response::builder().header("content-type", mime(&f)).header("accept-ranges", "bytes").header("cache-control", "no-store").body(body),
+                        Err(_) => tauri::http::Response::builder().status(404).body(b"Not found".to_vec()),
+                    },
+                    _ => tauri::http::Response::builder().status(404).body(b"Not found".to_vec()),
                 };
                 responder.respond(res.expect("valid response"));
             });

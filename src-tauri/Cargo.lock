@@ -4273,7 +4273,7 @@ dependencies = [
 
 [[package]]
 name = "squeeze-studio"
-version = "3.4.0"
+version = "4.0.0-beta.1"
 dependencies = [
  "avif-decode",
  "base64 0.22.1",
