@@ -2,57 +2,103 @@
 
 <h1 align="center">Squeeze Studio</h1>
 
-<p align="center">Make images, PDFs and Photoshop files smaller without making them worse. A fast, offline compressor for Windows, in 15 languages.</p>
+<p align="center">Make images, PDFs and Photoshop files smaller without making them worse.<br>A fast, private, offline compressor for Windows, in 15 languages.</p>
 
 <p align="center"><a href="../../releases/latest/download/SqueezeStudio.exe"><b>Download SqueezeStudio.exe</b></a> · 25 MB · Windows 10 and 11</p>
 
 ![Squeeze Studio comparing an original photo with its compressed version](docs/screenshots/compare-dark.png)
 
-Drop in a batch of images, pick a preset, and Squeeze Studio compresses each one as it arrives. Drag the divider to compare the original with the result at any zoom, then save one image, a folder or a ZIP. Everything runs on your computer: no uploads, no account, no internet needed.
+**Squeeze Studio is a free, open-source app for Windows that makes your files smaller while keeping them looking the same.** Drop in photos, screenshots, PDFs or Photoshop documents, and each one is compressed the moment it arrives. You compare the original and the result side by side before you save anything, and your originals are never changed.
 
-It uses the codecs behind Google's [Squoosh](https://squoosh.app) (MozJPEG, WebP, AVIF, OxiPNG), compiled natively in Rust, so it is small and quick: one 25 MB file that opens in about half a second.
+Everything happens on your own computer. Nothing is uploaded, there's no account, and it works without an internet connection. It's a single 25 MB file: download it, run it, done.
 
-## Features
+## What it does
 
-- **Batch compression.** Add files, a whole folder, drag and drop, or paste with Ctrl+V. Each image is compressed as soon as it's added, and changing a setting updates the result.
-- **See the difference before you save.** Compare with a draggable divider or side by side, zoom smoothly to 100% and beyond, and pan. Huge images (up to 100 megapixels) stay fast because the view loads full resolution only when you zoom in.
-- **PDFs too.** Shrink a heavy PDF by recompressing only the photos inside it. Text, fonts and drawings are never touched, so text stays sharp, selectable and searchable. Choose a preset (Balanced, High quality, Smallest file or Keep images), the image quality and resolution, and compare the original and compressed PDF side by side before saving. Password-protected PDFs are left alone.
-- **Photoshop files (PSD and PSB).** Squeeze Studio makes them smaller without touching a single layer: it clears the old "document history" list that copy-pasting between files makes grow, and stores the layers with Photoshop's own lossless ZIP compression. Layers, text, masks and effects stay exactly as they are, and the file opens in Photoshop as before. Every pixel is checked after shrinking, and if anything differs the original is kept. Works with 8, 16 and 32-bit documents. Typical layered files come out 20 to 50% smaller, and 16-bit files saved without compression often shrink by 80% or more. You can also remove the full-size preview, which Photoshop rebuilds from the layers.
-- **JPEG XL output,** the smallest files of all. A JPEG can also be repacked into JPEG XL losslessly: about 20% smaller, and the exact original JPEG can be rebuilt from it bit for bit. Fewer apps open JPEG XL, so it's not the default.
-- **A similarity score,** so you know whether you'd see the difference. The "Looks the same" option picks the lowest quality that still scores 99.5%, image by image.
-- **Camera data, your choice.** Remove it all (the default), keep it, or keep everything except the GPS location. Photos are always turned the right way up.
-- **More ways in and out.** Opens HEIC photos from iPhones (with Microsoft's free HEIF extension), keeps GIF and WebP animations as animated WebP, and optimizes SVG files while keeping them vector.
-- **Your filenames, several sizes.** Name files with a template such as `{name}-{w}w`, and save extra widths (say 640, 1280 and 1920) in one go. Trim transparent edges or fill transparency with a colour.
-- **Watch a folder.** New images dropped into it are compressed into a `Squeezed` subfolder automatically.
-- **Right-click and command line.** Turn on "Compress with Squeeze Studio" in the Explorer menu (on Windows 11 it's under *Show more options*), or run it from a script (see below).
-- **The byte meter.** Each image shows its new size against the original. If a result comes out larger, it says so and suggests a fix.
-- **Presets for where the image is going:**
+### Images
 
-  | Preset | Output |
+Squeeze Studio uses the same compression engines as Google's [Squoosh](https://squoosh.app) (MozJPEG, WebP, AVIF, OxiPNG), plus JPEG XL, compiled natively in Rust so they run fast on your PC.
+
+- **Pick where the image is going** and the right settings come with it:
+
+  | Preset | What you get |
   |---|---|
-  | Balanced | WebP, quality 82 |
+  | Balanced | WebP, quality 82. A good default for almost anything |
   | High quality | WebP, quality 94, full colour detail |
   | Smallest file | AVIF, quality 60 |
-  | Lossless | WebP lossless, pixel-identical |
-  | Web | WebP, up to 1920 px |
+  | Lossless | WebP lossless, every pixel identical |
+  | Looks the same | The lowest quality that still scores 99.5% similar, picked image by image |
+  | Under 1 MB | The highest quality that fits in 1 MB |
+  | Web | WebP, up to 1920 px wide |
   | Portfolio | WebP, quality 90, up to 2560 px |
   | Behance | JPEG, quality 90, 1400 px wide |
   | Dribbble | JPEG, quality 90, up to 1600 × 1200 |
   | Instagram | JPEG, quality 90, up to 1080 × 1350 |
-  | Under 1 MB | WebP at the highest quality that fits in 1 MB |
 
-  Presets only shrink images, never enlarge them. Save your own settings as presets too.
-- **More control when you want it.** Resize, rotate and flip, a target file size, colour palette reduction, grayscale, chroma subsampling, and each codec's advanced options.
-- **Safe saving.** Originals are never overwritten. Save next to the originals with a filename suffix, to a folder, or as a ZIP.
-- **Settings that matter.** System, light, dark or true-black AMOLED theme, seven accent colours, reduced motion, automatic compression on or off, and the Explorer menu, all in one place (Ctrl+,).
+  Presets only ever shrink images, never enlarge them, and you can save your own.
+- **A similarity score** tells you how close the result is to the original, so you know whether anyone could see the difference.
+- **JPEG XL** gives the smallest files of all. A JPEG can also be repacked into JPEG XL losslessly: about 20% smaller, and the exact original JPEG can be rebuilt from it bit for bit.
+- **Full control when you want it:** resize, rotate and flip, a target file size, colour reduction, grayscale, chroma subsampling, and every codec's advanced options.
+- **Camera data, your choice:** remove it all (the default), keep it, or keep everything except the GPS location. Photos are always turned the right way up.
+- **Animations and vectors stay what they are:** GIF and WebP animations become animated WebP, and SVG files are optimized but stay vector.
+
+### PDFs
+
+Heavy PDFs are almost always heavy because of the photos inside them. Squeeze Studio recompresses only those photos and leaves everything else exactly as it was.
+
+- **Text stays text.** Text, fonts and drawings are never touched or turned into pictures, so the text stays sharp, selectable and searchable.
+- **Photos are shrunk to the resolution you choose,** from 300 ppi for print down to 100 ppi for screens. Logos and flat graphics stay lossless so they never blur.
+- **Presets:** Balanced, High quality, Smallest file, or Keep images as they are (which only cleans up and repacks the file). You can also set image quality, black-and-white images and removal of hidden data yourself.
+- **Compare before saving:** the original and the compressed PDF open side by side, and you can scroll through both.
+- **Safe:** if a PDF wouldn't get smaller, the original is kept, and password-protected PDFs are left alone.
+
+Results on real files, with the Balanced preset:
+
+| PDF | Before | After |
+|---|---|---|
+| A CV with photos | 8.5 MB | 0.5 MB |
+| A company profile | 32.5 MB | 4.5 MB |
+| A brand book | 60.8 MB | 18.8 MB |
+| A design book | 78.7 MB | 25.6 MB |
+
+The text on every page was checked before and after: it was identical in every file. The largest took about 2 seconds.
+
+### Photoshop files (PSD and PSB)
+
+Photoshop files grow over time, partly because of a hidden "document history" list that copy-pasting between files keeps adding to. Squeeze Studio clears that list and stores the layers with Photoshop's own lossless ZIP compression.
+
+- **Not a single layer changes.** Layers, text, masks and effects stay exactly as they are, and the file opens in Photoshop as before.
+- **Checked pixel by pixel:** after shrinking, every pixel is compared with the original, and if anything differs the original is kept.
+- **8, 16 and 32-bit documents.** Typical layered files come out 20 to 50% smaller, and 16-bit files saved without compression often shrink by 80% or more.
+- Optionally remove the full-size preview, which Photoshop rebuilds from the layers.
+
+## Using it
+
+- **Add files any way you like:** choose them, drop in a whole folder, drag and drop, or paste with Ctrl+V.
+- **Compare with a draggable divider or side by side,** zoom smoothly to 100% and beyond, and pan. Huge images stay fast because full resolution loads only when you zoom in.
+- **The byte meter** shows each file's new size next to the original. If a result comes out larger, it says so and suggests a fix.
+- **Save the way you work:** one file, everything into a folder, a ZIP, or next to the originals with a suffix. Name files with a template such as `{name}-{w}w`, and save extra widths (say 640, 1280 and 1920) in one go.
+- **Watch a folder:** new images dropped into it are compressed into a `Squeezed` subfolder automatically.
+- **Right-click any image** in File Explorer and choose *Compress with Squeeze Studio* (turn it on in Settings; on Windows 11 it's under *Show more options*), or run it from a script (see [Command line](#command-line)).
+- **Settings on one page** (Ctrl+,): system, light, dark or true-black AMOLED theme, seven accent colours, reduced motion, automatic compression on or off, the Explorer menu, and the language.
 - **15 languages:** English, Arabic, Spanish, French, German, Portuguese, Italian, Russian, Turkish, Chinese, Japanese, Korean, Hindi, Indonesian and Persian, with a full right-to-left layout for Arabic and Persian.
 
 | Light theme | Arabic |
 |---|---|
 | ![Light theme](docs/screenshots/compare-light.png) | ![Arabic, right to left](docs/screenshots/arabic.png) |
 
-**Saves as:** WebP (also animated), MozJPEG, AVIF, OxiPNG, fast JPEG, fast PNG, BMP and optimized SVG. PDFs stay PDFs and Photoshop files stay Photoshop files.
-**Opens:** JPEG, PNG, WebP, AVIF, HEIC, JPEG XL, TIFF, GIF, SVG, BMP, PDF, PSD and PSB. There's no file size limit; a single image can be up to 100 megapixels.
+![Settings, with every section on one page](docs/screenshots/settings.png)
+
+**Opens:** JPEG, PNG, WebP, AVIF, HEIC (with Microsoft's free HEIF extension), JPEG XL, TIFF, GIF, SVG, BMP, PDF, PSD and PSB. There's no file size limit; a single image can be up to 100 megapixels.
+**Saves as:** WebP (also animated), MozJPEG, AVIF, JPEG XL, OxiPNG, fast JPEG, fast PNG, BMP and optimized SVG. PDFs stay PDFs and Photoshop files stay Photoshop files.
+
+## What's new
+
+- **3.2.1:** Settings is now a single page. Appearance, Language, General and About scroll together, and the side menu jumps to each section and follows as you scroll.
+- **3.2.0:** Photoshop (PSD and PSB) shrinking, JPEG XL output, the interface in 15 languages, a Settings screen with themes and accent colours, the similarity score and "Looks the same" preset, camera data options, HEIC and SVG, filename templates and extra widths, a watch folder, the Explorer menu and a command line.
+- **3.1.0:** PDF compression that keeps text intact, and no more file size limits.
+- **3.0.0:** the first release: one small EXE built in Rust that opens instantly and compresses with MozJPEG, WebP, AVIF and OxiPNG.
+
+Full notes for each version are on the [releases page](../../releases).
 
 ## Install
 
@@ -115,7 +161,7 @@ npm test           # engine tests
 npm start          # run the app
 npm run build      # src-tauri\target\release\squeeze-studio.exe
 npm run smoke      # drives the built app end to end (17 checks)
-$env:SQUEEZE_PDF='C:\path\to\file.pdf'; node scripts/pdf-smoke.cjs   # the PDF flow (7 checks)
+$env:SQUEEZE_PDF='C:\path\to\file.pdf'; node scripts/pdf-smoke.cjs   # the PDF flow and the Settings page (8 checks)
 ```
 
 <details>

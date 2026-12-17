@@ -63,11 +63,25 @@ const root = path.join(__dirname, '..'), work = path.join(root, 'qa', 'pdf-' + D
     assert.ok(b.size < a.size, 'saved PDF is smaller');
     checks.push(`Save writes a smaller PDF (${(a.size / 1048576).toFixed(1)} MB to ${(b.size / 1048576).toFixed(1)} MB)`);
 
-    await page.locator('#langBtn').click();
+    // Settings is one scrolling page: every section is visible, and the side menu jumps and follows.
+    await page.locator('#settingsBtn').click();
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#settingsPanes section')].filter(s => !s.hidden && s.offsetHeight > 0).length), 4);
+    await page.screenshot({ path: path.join(work, 'settings-top.png') });
+    await page.locator('.settings-nav [data-pane=about]').click();
     await page.waitForTimeout(700);
+    assert.ok(await page.evaluate(() => { const box = document.querySelector('#settingsPanes').getBoundingClientRect(), s = document.querySelector('#settingsPanes [data-pane=about]').getBoundingClientRect(); return s.top >= box.top - 2 && s.top < box.top + 60; }), 'About is scrolled to the top');
+    assert.equal(await page.locator('.settings-nav [data-pane=about]').getAttribute('aria-current'), '');
+    await page.locator('#settingsPanes').evaluate(e => { e.scrollTop = 0; e.dispatchEvent(new Event('scroll')); });
+    assert.equal(await page.locator('.settings-nav [data-pane=appearance]').getAttribute('aria-current'), '');
+    await page.locator('#settingsPanes [data-pane=language]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(work, 'settings-language.png') });
+    await page.keyboard.press('Escape');
+    checks.push('Settings show all sections on one page; the side menu jumps to a section and follows the scroll');
+
+    const pickLang = async code => { await page.locator('#settingsBtn').click(); await page.locator(`[data-lang=${code}]`).click(); await page.waitForTimeout(500); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('#settingsDialog').open); };
+    await pickLang('ar');
     await page.screenshot({ path: path.join(work, 'pdf-arabic.png') });
-    await page.locator('#langBtn').click();
-    await page.waitForTimeout(700);
+    await pickLang('en');
     await page.screenshot({ path: path.join(work, 'pdf-english.png') });
     checks.push('Screenshots in English and Arabic');
   } catch (e) {

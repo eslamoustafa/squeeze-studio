@@ -251,8 +251,12 @@ api.onEvent(async e=>{
 });
 $('addFiles').onclick=$('browse').onclick=()=>importImages('files');$('addFolder').onclick=()=>importImages('folder');
 $('langList').innerHTML=LANGS.map(([c,n,e])=>'<button type="button" class="lang-option" role="radio" data-lang="'+c+'" lang="'+c+'"'+(RTL.includes(c)?' dir="rtl"':'')+'>'+esc(n)+(n===e?'':'<small lang="en" dir="ltr">'+esc(e)+'</small>')+'</button>').join('');
-$('settingsBtn').onclick=()=>{syncSettingsDialog();$('settingsDialog').showModal();};$('closeSettings').onclick=()=>closeDialog($('settingsDialog'));
-for(const b of document.querySelectorAll('.settings-nav [data-pane]'))b.onclick=()=>{for(const x of document.querySelectorAll('.settings-nav [data-pane]'))x.setAttribute('aria-selected',String(x===b));for(const p of document.querySelectorAll('.settings-panes section'))p.hidden=p.dataset.pane!==b.dataset.pane;};
+$('settingsBtn').onclick=()=>{syncSettingsDialog();$('settingsDialog').showModal();$('settingsPanes').scrollTop=0;markPane('appearance');};$('closeSettings').onclick=()=>closeDialog($('settingsDialog'));
+// All settings sit on one scrolling page; the side menu jumps to a section and follows the scroll.
+const paneLinks=[...document.querySelectorAll('.settings-nav [data-pane]')],paneSections=[...document.querySelectorAll('#settingsPanes section')];
+function markPane(name){for(const x of paneLinks)x.toggleAttribute('aria-current',x.dataset.pane===name);}
+for(const b of paneLinks)b.onclick=()=>{const s=paneSections.find(p=>p.dataset.pane===b.dataset.pane),box=$('settingsPanes');box.scrollTo({top:s.offsetTop-box.offsetTop-8,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.classList.contains('reduce-motion')?'auto':'smooth'});markPane(b.dataset.pane);};
+$('settingsPanes').addEventListener('scroll',()=>{const box=$('settingsPanes'),y=box.scrollTop+box.offsetTop+40;let name=paneSections[0].dataset.pane;if(box.scrollTop+box.clientHeight>=box.scrollHeight-4)name=paneSections.at(-1).dataset.pane;else for(const s of paneSections)if(s.offsetTop<=y)name=s.dataset.pane;markPane(name);},{passive:true});
 for(const b of document.querySelectorAll('[data-theme-choice]'))b.onclick=()=>switchLook(()=>{theme=b.dataset.themeChoice;applyLook();persist();});
 for(const b of document.querySelectorAll('[data-accent-choice]'))b.onclick=()=>switchLook(()=>{accent=b.dataset.accentChoice;applyLook();persist();});
 $('langList').onclick=e=>{const b=e.target.closest('[data-lang]');if(!b||b.dataset.lang===language)return;switchLook(()=>{language=b.dataset.lang;translate();syncSettingsDialog();persist();});};

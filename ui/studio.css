@@ -400,10 +400,10 @@ html.calm-ui *,html.calm-ui *:before,html.calm-ui *:after,html.calm-ui ::backdro
 .settings-nav h2{margin:0 10px 12px;font-size:17px}
 .settings-nav button{display:flex;align-items:center;gap:10px;padding:7px 10px;border:0;border-radius:8px;background:transparent;color:var(--ink-2);font:500 13px var(--font);text-align:start;transition:background-color var(--t-state) ease,color var(--t-state) ease}
 .settings-nav button:hover{background:var(--hover)}
-.settings-nav button[aria-selected=true]{background:var(--accent-soft);color:var(--accent)}
+.settings-nav button[aria-current]{background:var(--accent-soft);color:var(--accent)}
 .settings-nav .ic{width:16px;height:16px}
 .settings-panes{position:relative;overflow:auto;padding:22px 28px 28px}
-.settings-panes section:not([hidden]){animation:paneIn 300ms var(--ease-out)}
+
 .settings-panes h3{margin:4px 0 10px;font-size:13px;font-weight:600;color:var(--ink-2)}
 .settings-panes h3:not(:first-child){margin-top:22px}
 .settings-group{margin-top:18px}
@@ -449,3 +449,10 @@ html.calm-ui *,html.calm-ui *:before,html.calm-ui *:after,html.calm-ui ::backdro
 #pdfQuality{--v:72%}
 .row-off{opacity:.45}
 .pdf-note{margin:12px 4px 0;font-size:12px;line-height:1.5;color:var(--ink-3)}
+
+/* Settings: one page, sections separated by a hairline, close button fixed to the dialog. */
+.settings-dialog{position:fixed}
+.settings-dialog .dialog-close{z-index:2}
+.settings-panes section+section{margin-top:28px;padding-top:24px;border-top:1px solid var(--line)}
+.settings-panes .pane-title,.settings-panes section>h3:first-child{margin-top:0;font-size:15px;color:var(--ink)}
+.settings-panes section:last-child{min-height:calc(100% - 24px)}

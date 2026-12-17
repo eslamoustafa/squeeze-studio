@@ -119,22 +119,23 @@
 </div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="settingsDialog" class="settings-dialog" aria-labelledby="settingsHeading">
- <nav class="settings-nav" role="tablist">
+ <nav class="settings-nav">
   <h2 id="settingsHeading" data-t="appSettings">Settings</h2>
-  <button type="button" role="tab" data-pane="appearance" aria-selected="true"><i class="ic" style="--i:url(icons/sun.svg)"></i><span data-t="appearance">Appearance</span></button>
-  <button type="button" role="tab" data-pane="language"><i class="ic" style="--i:url(icons/languages.svg)"></i><span data-t="languageTitle">Language</span></button>
-  <button type="button" role="tab" data-pane="general"><i class="ic" style="--i:url(icons/sliders-horizontal.svg)"></i><span data-t="general">General</span></button>
-  <button type="button" role="tab" data-pane="about"><i class="ic" style="--i:url(icons/help-circle.svg)"></i><span data-t="aboutTitle">About</span></button>
+  <button type="button" data-pane="appearance" aria-current="true"><i class="ic" style="--i:url(icons/sun.svg)"></i><span data-t="appearance">Appearance</span></button>
+  <button type="button" data-pane="language"><i class="ic" style="--i:url(icons/languages.svg)"></i><span data-t="languageTitle">Language</span></button>
+  <button type="button" data-pane="general"><i class="ic" style="--i:url(icons/sliders-horizontal.svg)"></i><span data-t="general">General</span></button>
+  <button type="button" data-pane="about"><i class="ic" style="--i:url(icons/help-circle.svg)"></i><span data-t="aboutTitle">About</span></button>
  </nav>
- <div class="settings-panes">
-  <button id="closeSettings" type="button" class="dialog-close icon-button" data-tip="close"><i class="ic" style="--i:url(icons/x.svg)"></i></button>
-  <section data-pane="appearance" role="tabpanel">
+ <button id="closeSettings" type="button" class="dialog-close icon-button" data-tip="close"><i class="ic" style="--i:url(icons/x.svg)"></i></button>
+ <div class="settings-panes" id="settingsPanes">
+  <section data-pane="appearance">
+   <h3 class="pane-title" data-t="appearance">Appearance</h3>
    <h3 data-t="themeTitle">Theme</h3><div class="theme-grid" role="radiogroup"><button type="button" class="theme-card" data-theme-choice="system" role="radio"><span class="tp tp-system"><b></b><i></i></span><span data-t="theme_system">system</span></button><button type="button" class="theme-card" data-theme-choice="light" role="radio"><span class="tp tp-light"><b></b><i></i></span><span data-t="theme_light">light</span></button><button type="button" class="theme-card" data-theme-choice="dark" role="radio"><span class="tp tp-dark"><b></b><i></i></span><span data-t="theme_dark">dark</span></button><button type="button" class="theme-card" data-theme-choice="amoled" role="radio"><span class="tp tp-amoled"><b></b><i></i></span><span data-t="theme_amoled">amoled</span></button></div>
    <h3 data-t="accentTitle">Accent colour</h3><div class="accent-row" role="radiogroup"><button type="button" class="swatch sw-green" data-accent-choice="green" role="radio" data-tip="accent_green"></button><button type="button" class="swatch sw-blue" data-accent-choice="blue" role="radio" data-tip="accent_blue"></button><button type="button" class="swatch sw-violet" data-accent-choice="violet" role="radio" data-tip="accent_violet"></button><button type="button" class="swatch sw-pink" data-accent-choice="pink" role="radio" data-tip="accent_pink"></button><button type="button" class="swatch sw-orange" data-accent-choice="orange" role="radio" data-tip="accent_orange"></button><button type="button" class="swatch sw-teal" data-accent-choice="teal" role="radio" data-tip="accent_teal"></button><button type="button" class="swatch sw-graphite" data-accent-choice="graphite" role="radio" data-tip="accent_graphite"></button></div>
    <div class="group settings-group"><label class="row toggle-row"><span data-t="reduceMotion">Reduce motion</span><input id="reduceMotion" type="checkbox" role="switch"><i></i></label><p class="hint" data-t="reduceMotionHint"></p></div>
   </section>
-  <section data-pane="language" role="tabpanel" hidden><h3 data-t="languageTitle">Language</h3><div class="lang-list" id="langList" role="radiogroup"></div></section>
-  <section data-pane="general" role="tabpanel" hidden>
+  <section data-pane="language"><h3 data-t="languageTitle">Language</h3><div class="lang-list" id="langList" role="radiogroup"></div></section>
+  <section data-pane="general">
    <h3 data-t="general">General</h3>
    <div class="group settings-group">
     <label class="row toggle-row"><span data-t="autoCompress">Compress automatically</span><input id="autoCompress" type="checkbox" role="switch" checked><i></i></label><p class="hint" data-t="autoCompressHint"></p>
@@ -142,7 +143,7 @@
    </div>
    <div class="group settings-group"><div class="row"><span data-t="resetAll">Reset all settings</span><button type="button" class="button" id="resetAll" data-t="reset">Reset</button></div><p class="hint" data-t="resetAllHint"></p></div>
   </section>
-  <section data-pane="about" role="tabpanel" hidden>
+  <section data-pane="about">
    <div class="dialog-head"><span class="brand-mark large" aria-hidden="true"><i></i></span><div><h2>Squeeze Studio</h2><small id="versionLabel"></small></div></div>
    <p data-t="aboutText">Images compress automatically after import.</p>
    <p class="privacy-note"><i class="ic" style="--i:url(icons/shield-check.svg)"></i><span data-t="privacyNote"></span></p>
