@@ -93,6 +93,7 @@ Photoshop files grow over time, partly because of a hidden "document history" li
 
 ## What's new
 
+- **3.2.2:** A cleaner Settings page: notes line up with their settings, every language in the list sits evenly, and opening it no longer outlines the first item. Tidier help text and fresh screenshots.
 - **3.2.1:** Settings is now a single page. Appearance, Language, General and About scroll together, and the side menu jumps to each section and follows as you scroll.
 - **3.2.0:** Photoshop (PSD and PSB) shrinking, JPEG XL output, the interface in 15 languages, a Settings screen with themes and accent colours, the similarity score and "Looks the same" preset, camera data options, HEIC and SVG, filename templates and extra widths, a watch folder, the Explorer menu and a command line.
 - **3.1.0:** PDF compression that keeps text intact, and no more file size limits.
@@ -162,6 +163,7 @@ npm start          # run the app
 npm run build      # src-tauri\target\release\squeeze-studio.exe
 npm run smoke      # drives the built app end to end (17 checks)
 $env:SQUEEZE_PDF='C:\path\to\file.pdf'; node scripts/pdf-smoke.cjs   # the PDF flow and the Settings page (8 checks)
+node scripts/screenshots.cjs   # refreshes the README screenshots from the built app
 ```
 
 <details>

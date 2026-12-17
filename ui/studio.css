@@ -403,11 +403,12 @@ html.calm-ui *,html.calm-ui *:before,html.calm-ui *:after,html.calm-ui ::backdro
 .settings-nav button[aria-current]{background:var(--accent-soft);color:var(--accent)}
 .settings-nav .ic{width:16px;height:16px}
 .settings-panes{position:relative;overflow:auto;padding:22px 28px 28px}
+.settings-panes:focus{outline:none}
 
 .settings-panes h3{margin:4px 0 10px;font-size:13px;font-weight:600;color:var(--ink-2)}
 .settings-panes h3:not(:first-child){margin-top:22px}
 .settings-group{margin-top:18px}
-.settings-group .hint{margin:-2px 12px 10px;font-size:12px;line-height:1.5;color:var(--ink-3)}
+.settings-group .hint{margin:-4px 0 12px;font-size:12px;line-height:1.5;color:var(--ink-3)}
 .settings-group .row{justify-content:space-between}
 .theme-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .theme-card{display:flex;flex-direction:column;gap:8px;padding:8px 8px 10px;border:0;border-radius:12px;background:var(--content);box-shadow:var(--shadow-group);color:var(--ink);font:500 12px var(--font);transition:box-shadow 200ms var(--ease-out),transform 200ms var(--ease-out)}
@@ -426,7 +427,7 @@ html.calm-ui *,html.calm-ui *:before,html.calm-ui *:after,html.calm-ui ::backdro
 .swatch[aria-checked=true]{box-shadow:0 0 0 2px var(--window),0 0 0 4px var(--sw);transform:scale(1.06)}
 .sw-green{--sw:#16754a}.sw-blue{--sw:#0a63d6}.sw-violet{--sw:#6e3fd1}.sw-pink{--sw:#c0306f}.sw-orange{--sw:#b4530a}.sw-teal{--sw:#0b7680}.sw-graphite{--sw:#48484f}
 .lang-list{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.lang-option{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:9px 12px;border:0;border-radius:10px;background:var(--content);box-shadow:var(--shadow-group);color:var(--ink);font:600 13px var(--font);text-align:start;transition:box-shadow 200ms var(--ease-out),background-color var(--t-state) ease}
+.lang-option{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;min-height:50px;padding:8px 12px;border:0;border-radius:10px;background:var(--content);box-shadow:var(--shadow-group);color:var(--ink);font:600 13px var(--font);text-align:start;transition:box-shadow 200ms var(--ease-out),background-color var(--t-state) ease}
 .lang-option small{font-weight:400;font-size:11.5px;color:var(--ink-3)}
 .lang-option:hover{background:var(--control-hover)}
 .lang-option[aria-checked=true]{box-shadow:inset 0 0 0 1.5px var(--accent-fill);color:var(--accent)}
