@@ -1,11 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="212" height="60" viewBox="0 0 212 60">
-  <title>All releases · Notes &amp; checksums</title>
-  <rect x=".5" y=".5" width="211" height="59" rx="10" fill="#101419" stroke="#414952"/>
-  <g transform="translate(17 20)" fill="none" stroke="#d6dee8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 5h14M2 10h14M2 15h8M15 13l3 3-3 3"/>
-  </g>
-  <g font-family="Segoe UI, Arial, sans-serif">
-    <text x="51" y="26" font-size="16" font-weight="bold" fill="#d6dee8">All releases</text>
-    <text x="51" y="44" font-size="12.5" fill="#c1c9d2">Notes &amp; checksums</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="196" height="28" viewBox="0 0 196 28" role="img" aria-label="All releases, notes and SHA-256 checksums">
+  <title>All releases, notes and SHA-256 checksums</title>
+  <clipPath id="r"><rect width="196" height="28" rx="6"/></clipPath>
+  <g clip-path="url(#r)"><rect width="87.7" height="28" fill="#3a3f45"/><rect x="87.7" width="108.3" height="28" fill="#57606a"/></g>
+  <g transform="translate(10 7)" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 6.8V2.2c0-.4.3-.7.7-.7h4.6l5.7 5.7-5.3 5.3z"/><circle cx="4.5" cy="4.5" r=".6"/></g>
+  <g fill="#fff" font-family="Verdana, DejaVu Sans, Segoe UI, sans-serif" font-size="11">
+    <text x="30" y="18" textLength="47.7">Releases</text>
+    <text x="97.7" y="18" textLength="88.5">Notes · SHA-256</text>
   </g>
 </svg>

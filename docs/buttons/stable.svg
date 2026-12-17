@@ -1,11 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="212" height="60" viewBox="0 0 212 60">
-  <title>Download stable · 3.4.0  ·  Windows x64</title>
-  <rect x=".5" y=".5" width="211" height="59" rx="10" fill="#101419" stroke="#414952"/>
-  <g transform="translate(17 20)" fill="none" stroke="#64df9c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M10 1v12m-5-5 5 5 5-5M2 13v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
-  </g>
-  <g font-family="Segoe UI, Arial, sans-serif">
-    <text x="51" y="26" font-size="16" font-weight="bold" fill="#64df9c">Download stable</text>
-    <text x="51" y="44" font-size="12.5" fill="#c1c9d2">3.4.0  ·  Windows x64</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="176" height="28" viewBox="0 0 176 28" role="img" aria-label="Download stable 3.4.0 for Windows x64">
+  <title>Download stable 3.4.0 for Windows x64</title>
+  <clipPath id="r"><rect width="176" height="28" rx="6"/></clipPath>
+  <g clip-path="url(#r)"><rect width="90.0" height="28" fill="#3a3f45"/><rect x="90.0" width="86.0" height="28" fill="#16754a"/></g>
+  <g transform="translate(10 7)" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1.5v7m-3-3 3 3 3-3M2 10v1.5c0 .6.4 1 1 1h8c.6 0 1-.4 1-1V10"/></g>
+  <g fill="#fff" font-family="Verdana, DejaVu Sans, Segoe UI, sans-serif" font-size="11">
+    <text x="30" y="18" textLength="50.0">Download</text>
+    <text x="100.0" y="18" textLength="65.7">Stable 3.4.0</text>
   </g>
 </svg>

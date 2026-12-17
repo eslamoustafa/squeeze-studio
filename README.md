@@ -8,9 +8,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/eslamoustafa/squeeze-studio/releases/latest/download/SqueezeStudio.exe"><img src="docs/buttons/stable.svg" alt="Download stable 3.4.0 for Windows x64" width="212" height="60"></a>
-  <a href="https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.2/SqueezeStudio.exe"><img src="docs/buttons/beta.svg" alt="Download 4.0.0-beta.2 for Windows x64 with video compression" width="212" height="60"></a>
-  <a href="https://github.com/eslamoustafa/squeeze-studio/releases"><img src="docs/buttons/releases.svg" alt="All releases, notes and SHA-256 checksums" width="212" height="60"></a>
+  <a href="https://github.com/eslamoustafa/squeeze-studio/releases/latest/download/SqueezeStudio.exe"><img src="docs/buttons/stable.svg" alt="Download stable 3.4.0 for Windows x64" width="176" height="28"></a>
+  <a href="https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.2/SqueezeStudio.exe"><img src="docs/buttons/beta.svg" alt="Download 4.0.0-beta.2 for Windows x64 with video compression" width="205" height="28"></a>
+  <a href="https://github.com/eslamoustafa/squeeze-studio/releases"><img src="docs/buttons/releases.svg" alt="All releases, notes and SHA-256 checksums" width="196" height="28"></a>
 </p>
 
 <p align="center">
