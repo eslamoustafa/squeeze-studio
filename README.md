@@ -1,159 +1,224 @@
-<p align="center"><img src="ui/icon.png" width="96" alt="Squeeze Studio icon"></p>
+<p align="center"><img src="ui/icon.png" width="80" alt=""></p>
 
 <h1 align="center">Squeeze Studio</h1>
 
-<p align="center">Make images, PDFs and Photoshop files smaller without making them worse.<br>A fast, private, offline compressor for Windows, in 15 languages.</p>
+<p align="center">
+  <strong>Compress images, PDFs and Photoshop files on Windows. Try video in the beta.</strong><br>
+  Free and open source · Works offline · No installer · 15 languages
+</p>
 
-<p align="center"><a href="../../releases/latest/download/SqueezeStudio.exe"><b>Download SqueezeStudio.exe</b></a> · 29 MB · Windows 10 and 11</p>
+<p align="center">
+  <a href="https://github.com/eslamoustafa/squeeze-studio/releases/latest/download/SqueezeStudio.exe"><img src="docs/buttons/stable.svg" alt="Download stable 3.4.0 for Windows x64" width="212" height="60"></a>
+  <a href="https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.2/SqueezeStudio.exe"><img src="docs/buttons/beta.svg" alt="Download 4.0.0-beta.2 for Windows x64 with video compression" width="212" height="60"></a>
+  <a href="https://github.com/eslamoustafa/squeeze-studio/releases"><img src="docs/buttons/releases.svg" alt="All releases, notes and SHA-256 checksums" width="212" height="60"></a>
+</p>
 
-![Squeeze Studio comparing an original photo with its compressed version](docs/screenshots/compare-dark.png)
+<p align="center">
+  <a href="#supported-formats">Supported formats</a> ·
+  <a href="#unsupported-formats">Unsupported formats</a> ·
+  <a href="#video-beta">Video beta</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#command-line">Command line</a>
+</p>
 
-**Squeeze Studio is a free, open-source app for Windows that makes your files smaller while keeping them looking the same.** Drop in photos, screenshots, PDFs or Photoshop documents, and each one is compressed the moment it arrives. You compare the original and the result side by side before you save anything, and your originals are never changed.
-
-Everything happens on your own computer. Nothing is uploaded, there's no account, and it works without an internet connection. It's a single 29 MB file: download it, run it, done.
-
-## What it does
-
-### Images
-
-Squeeze Studio uses the same compression engines as Google's [Squoosh](https://squoosh.app) (MozJPEG, WebP, AVIF, OxiPNG), plus JPEG XL, compiled natively in Rust so they run fast on your PC.
-
-- **Pick where the image is going** and the right settings come with it:
-
-  | Preset | What you get |
-  |---|---|
-  | Balanced | WebP, quality 82. A good default for almost anything |
-  | High quality | WebP, quality 94, full colour detail |
-  | Smallest file | AVIF, quality 60 |
-  | Lossless | WebP lossless, every pixel identical |
-  | Looks the same | The lowest quality that still scores 99.5% similar, picked image by image |
-  | Under 1 MB | The highest quality that fits in 1 MB |
-  | Web | WebP, up to 1920 px wide |
-  | Portfolio | WebP, quality 90, up to 2560 px |
-  | Behance | JPEG, quality 90, 1400 px wide |
-  | Dribbble | JPEG, quality 90, up to 1600 × 1200 |
-  | Instagram | JPEG, quality 90, up to 1080 × 1350 |
-
-  Presets only ever shrink images, never enlarge them, and you can save your own.
-- **A similarity score** tells you how close the result is to the original, so you know whether anyone could see the difference.
-- **JPEG XL** gives the smallest files of all. A JPEG can also be repacked into JPEG XL losslessly: about 20% smaller, and the exact original JPEG can be rebuilt from it bit for bit.
-- **Full control when you want it:** resize, rotate and flip, a target file size, colour reduction, grayscale, chroma subsampling, and every codec's advanced options.
-- **Camera data, your choice:** remove it all (the default), keep it, or keep everything except the GPS location. Photos are always turned the right way up.
-- **Animations and vectors stay what they are:** GIF and WebP animations become animated WebP, and SVG files are optimized but stay vector.
-
-### PDFs
-
-Heavy PDFs are almost always heavy because of the photos inside them. Squeeze Studio recompresses only those photos and leaves everything else exactly as it was.
-
-- **Text stays text.** Text, fonts and drawings are never touched or turned into pictures, so the text stays sharp, selectable and searchable.
-- **Photos are shrunk to the resolution you choose,** from 300 ppi for print down to 100 ppi for screens. Logos and flat graphics stay lossless so they never blur.
-- **Presets:** Balanced, High quality, Smallest file, or Keep images as they are (which only cleans up and repacks the file). You can also set image quality, black-and-white images and removal of hidden data yourself.
-- **Compare before saving:** the original and the compressed PDF open side by side, and you can scroll through both.
-- **Safe:** if a PDF wouldn't get smaller, the original is kept, and password-protected PDFs are left alone.
-
-Results on real files, with the Balanced preset:
-
-| PDF | Before | After |
+| Which version should I download? | Best for | Windows 10 / 11 · 64-bit |
 |---|---|---|
-| A CV with photos | 8.5 MB | 0.5 MB |
-| A company profile | 32.5 MB | 4.5 MB |
-| A brand book | 60.8 MB | 18.8 MB |
-| A design book | 78.7 MB | 25.6 MB |
+| **[Stable 3.4.0](https://github.com/eslamoustafa/squeeze-studio/releases/latest)** | Everyday use with images, PDFs, PSDs and PSBs | [Download EXE · 32.5 MB](https://github.com/eslamoustafa/squeeze-studio/releases/latest/download/SqueezeStudio.exe) |
+| **[Beta 4.0.0-beta.2](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.2)** | Everything in stable, plus video and per-file cancellation | [Download EXE · 32.6 MB](https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.2/SqueezeStudio.exe) |
 
-The text on every page was checked before and after: it was identical in every file. The largest took about 2 seconds.
+Both downloads are named `SqueezeStudio.exe`. **Put them in separate folders** to keep their settings separate. The in-app update check follows stable releases.
 
-### Photoshop files (PSD and PSB)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/compare-dark.png">
+  <img src="docs/screenshots/compare-light.png" alt="Squeeze Studio compares a landscape before and after compression with a movable divider and shows the sizes of four files in the queue.">
+</picture>
 
-Photoshop files grow over time, partly because of a hidden "document history" list that copy-pasting between files keeps adding to. Squeeze Studio clears that list and stores the layers with Photoshop's own lossless ZIP compression.
+Drop in a folder, compare the originals with the compressed copies, then save the results you want. Squeeze Studio shows the size change for each file and never overwrites your originals.
 
-- **Not a single layer changes.** Layers, text, masks and effects stay exactly as they are, and the file opens in Photoshop as before.
-- **Checked pixel by pixel:** after shrinking, every pixel is compared with the original, and if anything differs the original is kept.
-- **8, 16 and 32-bit documents.** Typical layered files come out 20 to 50% smaller, and 16-bit files saved without compression often shrink by 80% or more.
-- Optionally remove the full-size preview, which Photoshop rebuilds from the layers.
+## Supported formats
 
-## Using it
+**Yes** means the app accepts the format as input. **Windows** means a compatible Windows decoder is required. The last column shows what you can save.
 
-- **Add files any way you like:** choose them, drop in a whole folder, drag and drop, or paste with Ctrl+V.
-- **Compare with a draggable divider or side by side,** zoom smoothly to 100% and beyond, and pan. Huge images stay fast because full resolution loads only when you zoom in.
-- **The byte meter** shows each file's new size next to the original. If a result comes out larger, it says so and suggests a fix.
-- **Save the way you work:** one file, everything into a folder, a ZIP, or next to the originals with a suffix. Name files with a template such as `{name}-{w}w`, and save extra widths (say 640, 1280 and 1920) in one go.
-- **Watch a folder:** new images dropped into it are compressed into a `Squeezed` subfolder automatically.
-- **Right-click any image** in File Explorer and choose *Compress with Squeeze Studio* (turn it on in Settings; on Windows 11 it's under *Show more options*), or run it from a script (see [Command line](#command-line)).
-- **Settings on one page** (Ctrl+,): system, light, dark or true-black AMOLED theme, seven accent colours, reduced motion, automatic compression on or off, the Explorer menu, and the language.
-- **15 languages:** English, Arabic, Spanish, French, German, Portuguese, Italian, Russian, Turkish, Chinese, Japanese, Korean, Hindi, Indonesian and Persian, with a full right-to-left layout for Arabic and Persian.
+### Images and animation
 
-| Light theme | Arabic |
+| Input | Stable | Beta | Output and limitations |
+|---|---|---|---|
+| JPEG / JPG, PNG, WebP, AVIF, JPEG XL (JXL), BMP | Yes | Yes | Choose any of these six still-image formats. BMP is uncompressed. |
+| TIFF / TIF, ICO, TGA, QOI | Yes | Yes | Export a still image in one of the six formats above. No TIFF or icon export. |
+| HEIC, HEIF | Windows | Windows | Convert to a still image. May need HEIF Image Extensions and a compatible codec. |
+| Camera RAW, including DNG, CR2, CR3, NEF, ARW, RAF, ORF and RW2 | Windows | Windows | Export a rendered image. Camera support depends on the Windows Raw Image Extension. |
+| JPEG XR (JXR, WDP, HDP) | Windows | Windows | Convert HDR screenshots to a standard-range image. |
+| Radiance HDR (.hdr) | Yes | Yes | Tone-map to a standard-range image such as JPEG or PNG. |
+| GIF, animated WebP | Yes | Yes | Save animation as WebP, or choose **First frame only** for a still. No GIF export. |
+| SVG | Yes | Yes | Choose SVG to keep vectors, or export a raster image. |
+
+<details>
+<summary>All camera RAW extensions accepted by the file picker</summary>
+
+`3fr`, `arw`, `cr2`, `cr3`, `dcr`, `dng`, `erf`, `iiq`, `kdc`, `mos`, `mrw`, `nef`, `nrw`, `orf`, `pef`, `raf`, `rw2`, `rwl`, `sr2`, `srf`, `srw`, `x3f`.
+
+</details>
+
+### Documents and design files
+
+| Input | Stable | Beta | Output and limitations |
+|---|---|---|---|
+| PDF | Yes | Yes | PDF. Recompress embedded photos while preserving text, fonts and vector drawings. Locked PDFs are skipped. |
+| Photoshop PSD, PSB | Yes | Yes | Same format with editable layers. Layer pixels are verified before the smaller copy is accepted. Some colour modes and bit depths have limited previews. |
+
+### Video
+
+| Input container | Stable | Beta | Output and limitations |
+|---|---|---|---|
+| MP4, M4V, MOV | No | Windows | MP4 with H.264 or hardware HEVC, plus AAC or no sound. |
+| MKV, WebM | No | Windows | MP4. Some MKVs report the wrong frame rate and are rejected. |
+| AVI, WMV, ASF | No | Windows | MP4 if Windows Media Foundation can decode the streams. |
+| MTS, M2TS, TS, 3GP, 3G2 | No | Windows | MP4. Compatibility depends on the recording and installed codecs. |
+
+The extension identifies the container. For example, two MP4s can use different video codecs. HEVC, VP9 and AV1 inputs may need Microsoft Store extensions. The original preview may show a still frame even when conversion works.
+
+## Unsupported formats
+
+These are examples where reducing embedded media or converting uncompressed data could save space. Neither release supports these workflows today. This list is not a release schedule.
+
+| Format or workflow | Why a smaller copy could help |
 |---|---|
-| ![Light theme](docs/screenshots/compare-light.png) | ![Arabic, right to left](docs/screenshots/arabic.png) |
+| Animated PNG (APNG) with animation preserved | Screen recordings and animated graphics can contain many similar frames. |
+| OpenEXR (.exr) and DPX image sequences | High-bit-depth renders can be large. A lightweight preview could be useful for review. |
+| FLV and VOB video input | Older recordings and high-bitrate MPEG-2 footage could benefit from conversion to MP4. |
+| PowerPoint (.pptx) and Word (.docx) | Full-resolution photos can account for most of a presentation or report. |
+| Illustrator (.ai) and InDesign (.indd) | Documents with embedded high-resolution images can be much larger than their screen previews. |
+| Uncompressed WAV and AIFF audio | Long PCM recordings could be smaller with lossless audio compression. |
 
-![Settings, with every section on one page](docs/screenshots/settings.png)
+## Video beta
 
-**Opens:** JPEG, PNG, WebP, AVIF, HEIC (with Microsoft's free HEIF extension), JPEG XL, TIFF, GIF, SVG, BMP, ICO, TGA, QOI, PDF, PSD and PSB, plus:
+[Download the video beta](https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.2/SqueezeStudio.exe) · [Release notes](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.2) · [Video source](https://github.com/eslamoustafa/squeeze-studio/tree/video-4.0)
 
-- **HDR screenshots (JPEG XR, `.jxr`)** from Xbox Game Bar or NVIDIA, and **Radiance HDR (`.hdr`)**. The bright HDR range is tone-mapped so the result looks right as a normal JPEG, WebP or PNG instead of washed out.
-- **Camera RAW**: Canon (CR2, CR3), Nikon (NEF, NRW), Sony (ARW), Fujifilm (RAF), Olympus (ORF), Panasonic (RW2), Pentax (PEF), Samsung (SRW), Adobe DNG and more, through Microsoft's free Raw Image Extension (built into most Windows 11 PCs).
+- **Start with Balanced.** It caps the shorter side at 1080 pixels by default. Choose **High quality** or adjust resolution to retain 4K.
+- **Choose a codec.** H.264 is the default. HEVC appears on PCs with a compatible hardware encoder. It can save space, but some browsers cannot play it.
+- **Set a size target.** Try 8, 25 or 50 MB, or enter a custom value. Check the final size before sending. Targets are estimates.
+- **Trim and compare.** Enter start and end times in seconds, rotate 90°, cap frame rate or remove sound. Play the original and result together.
+- **Manage a batch.** Watch each file’s progress and cancel one item without stopping the rest. GPU acceleration is on by default.
 
-There's no file size limit; a single image can be up to 100 megapixels.
+**Known limits.** HDR video becomes SDR. If Windows misreads the frame rate of an MKV from OBS or FFmpeg, remux it to MP4 first. Trimming, muting, rotating or requesting HEVC can produce a larger copy.
 
-**Saves as:** WebP (also animated), MozJPEG, AVIF, JPEG XL, OxiPNG, fast JPEG, fast PNG, BMP and optimized SVG. PDFs stay PDFs and Photoshop files stay Photoshop files.
+## Getting started
 
-## What's new
+1. Download the version you want above. Windows 10 or 11 x64 with Microsoft Edge WebView2 is required.
+2. Run `SqueezeStudio.exe`. Settings are saved beside the executable when the folder is writable.
+3. Drop files or a folder into the window. Compression starts automatically unless you disable it in Settings.
+4. Compare the result, then save one copy, a folder, a ZIP, or copies beside the originals.
 
-- **3.4.0:** Opens HDR screenshots (JPEG XR), camera RAW photos, ICO icons, TGA, QOI and Radiance HDR.
-- **3.3.0:** **Check for updates** in Settings › About. It asks GitHub for the latest version only when you click it, and opens the download page in your browser.
-- **3.2.2:** A cleaner Settings page: notes line up with their settings, every language in the list sits evenly, and opening it no longer outlines the first item. Tidier help text and fresh screenshots.
-- **3.2.1:** Settings is now a single page. Appearance, Language, General and About scroll together, and the side menu jumps to each section and follows as you scroll.
-- **3.2.0:** Photoshop (PSD and PSB) shrinking, JPEG XL output, the interface in 15 languages, a Settings screen with themes and accent colours, the similarity score and "Looks the same" preset, camera data options, HEIC and SVG, filename templates and extra widths, a watch folder, the Explorer menu and a command line.
-- **3.1.0:** PDF compression that keeps text intact, and no more file size limits.
-- **3.0.0:** the first release: one small EXE built in Rust that opens instantly and compresses with MozJPEG, WebP, AVIF and OxiPNG.
+**Limits.** Up to 2,000 files per queue and 100 megapixels per image. Animated WebP export allows up to 400 megapixels across all frames. ZIP export accepts up to 128 MiB of results. For larger batches, save to a folder.
 
-Full notes for each version are on the [releases page](../../releases).
+<details>
+<summary>Verify a download</summary>
 
-## Install
-
-1. Download [`SqueezeStudio.exe`](../../releases/latest/download/SqueezeStudio.exe) from the [latest release](../../releases/latest).
-2. Run it. There's nothing to install, and it opens straight away.
-
-It needs Windows 10 or 11 (64-bit) with Microsoft Edge WebView2, which is built into Windows 11 and most up-to-date Windows 10 PCs. Settings are saved in a small file next to the EXE, so you can keep it on a USB stick.
-
-### "Windows protected your PC"
-
-Code signing through SignPath Foundation is being set up (see the policy below). Until a signed release is out, Windows SmartScreen may warn you the first time. Click **More info**, then **Run anyway**. SmartScreen warns about any unsigned app from a new publisher; it doesn't mean a problem was found.
-
-To check that your download is exactly the file published here, compare its SHA-256 hash with `SHA256SUMS.txt` in the release:
+The current downloads are unsigned, so Windows SmartScreen may display a warning. Get `SHA256SUMS.txt` from the matching [stable](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v3.4.0) or [beta](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.2) release. Compare its value with the output of this command in the download folder.
 
 ```powershell
 Get-FileHash .\SqueezeStudio.exe -Algorithm SHA256
 ```
 
+If the values differ, do not run the file.
+
+</details>
+
+## Compression tools
+
+### Photos and graphics
+
+Compare with a movable divider or side by side. Zoom to 100% to check fine detail. The similarity score is a guide, so inspect sharp edges and small text before saving.
+
+- **JPEG** uses MozJPEG or a faster encoder. **PNG** offers OxiPNG optimization or fast encoding. **JPEG XL** can repack JPEG data losslessly. Keep metadata if you need the complete original JPEG stream.
+- Resize, rotate, flip, reduce colours, remove a transparent border or export several widths. Choose whether to strip camera metadata, keep it or remove GPS coordinates.
+- The image engines include WebP, AVIF, MozJPEG and OxiPNG, also used by [Squoosh](https://squoosh.app).
+
+<details>
+<summary>Image presets and export sizes</summary>
+
+| Preset | Starting point |
+|---|---|
+| Balanced | WebP, quality 82 |
+| High quality | WebP, quality 94, full chroma resolution |
+| Smallest file | AVIF, quality 60 |
+| Lossless | Lossless WebP |
+| Looks the same | Search for a 99.5% similarity score |
+| Under 1 MB | Aim for 1,000 KB with WebP |
+| Web | WebP, up to 1920 × 1920 |
+| Portfolio | WebP, up to 2560 × 2560 |
+| Behance | JPEG, up to 1400 px wide |
+| Dribbble | JPEG, up to 1600 × 1200 |
+| Instagram | JPEG, up to 1080 × 1350 |
+
+Presets keep the aspect ratio and avoid enlarging images. Save your own preset for repeated work.
+
+</details>
+
+### PDFs and Photoshop
+
+**PDFs.** Choose a photo resolution from 100 ppi for screens to 300 ppi for print, or keep the original detail. Text stays selectable and searchable where it was before. Photo-heavy PDFs generally benefit more than text-only documents.
+
+<details>
+<summary>Example PDF results with Balanced</summary>
+
+| Document | Original | Compressed |
+|---|---:|---:|
+| CV with photos | 8.5 MB | 0.5 MB |
+| Company profile | 32.5 MB | 4.5 MB |
+| Brand book | 60.8 MB | 18.8 MB |
+| Design book | 78.7 MB | 25.6 MB |
+
+These are individual examples. Savings depend on the embedded images and their existing compression.
+
+</details>
+
+**PSD and PSB.** Remove accumulated document history and use lossless layer compression. Squeeze Studio checks the rewritten file against the original and keeps the original if verification fails. Removing the full-size composite preview is optional and can hide previews in other apps.
+
+### Batch workflow
+
+- Set a filename template such as `{name}-{w}w`, export extra image widths or watch a folder for new files. Watched results go into a `Squeezed` subfolder.
+- Enable **Compress with Squeeze Studio** in Settings for File Explorer. On Windows 11, look under **Show more options**.
+- Choose system, light, dark or AMOLED mode, seven accent colours and reduced motion. [View settings](docs/screenshots/settings.png) · [View Arabic layout](docs/screenshots/arabic.png)
+- Available in English, Arabic, Spanish, French, German, Portuguese, Italian, Russian, Turkish, Chinese, Japanese, Korean, Hindi, Indonesian and Persian. Arabic and Persian use right-to-left layouts.
+
+## What's new
+
+- **[4.0.0-beta.2](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.2)** adds video compression, hardware acceleration, trimming, HEVC where available, and per-file cancellation.
+- **[3.4.0 stable](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v3.4.0)** adds JPEG XR and Radiance HDR, camera RAW, ICO, TGA and QOI.
+- **[Earlier releases](https://github.com/eslamoustafa/squeeze-studio/releases)** cover PDF and Photoshop support, JPEG XL, custom presets, watch folders, languages and manual update checks.
+
 ## Command line
 
-The same EXE works from a terminal or a script. It writes next to each original unless you give `--out`:
+Run these examples in PowerShell from the folder containing the EXE. Use `--out` to choose a destination. By default, the app saves a new file beside the original.
 
 ```powershell
-SqueezeStudio.exe compress photo.jpg                        # Balanced preset
-SqueezeStudio.exe compress .\shots --preset looks-same --out .\small
-SqueezeStudio.exe compress .\photos --format avif --quality 60 --width 1600
-SqueezeStudio.exe compress design.psd                       # a smaller PSD, every layer kept
-SqueezeStudio.exe compress --help                           # every option
+.\SqueezeStudio.exe compress --preset balanced .\photo.jpg | Out-Host
+.\SqueezeStudio.exe compress --preset looks-same --out .\small .\shots | Out-Host
+.\SqueezeStudio.exe compress --format avif --quality 60 --width 1600 .\photos | Out-Host
+.\SqueezeStudio.exe compress .\design.psd | Out-Host
+.\SqueezeStudio.exe compress --help | Out-Host
 ```
 
-Presets: `balanced`, `quality`, `small`, `lossless`, `web`, `looks-same`, and `last` for the settings you last used in the app. It exits with 0 when every file worked, 1 if any failed and 2 for a usage error.
+With the **video beta** you can also run
+
+```powershell
+.\SqueezeStudio.exe compress --preset balanced --height 720 --audio none .\clip.mp4 | Out-Host
+```
+
+Image presets include `balanced`, `quality`, `small`, `lossless`, `web`, `looks-same` and `last`. Without a preset the app uses your last settings when available. Exit codes are 0 for success, 1 for a file failure and 2 for invalid usage.
 
 ## Privacy and security
 
-- **Offline.** The app has no telemetry and your files never leave your computer. It goes online only when you click **Check for updates** in Settings › About, and then only to read the latest version number from GitHub; downloading stays in your browser.
-- **Locked-down window.** The interface runs under a strict Content Security Policy and can only reach a small set of local commands; images are served from a private local address.
-- **Your files stay untouched.** Compression works on a private copy of each file, and saving only ever creates new files.
-- **Open source.** All of the code is here to read and build yourself.
+Files are processed on your computer. No uploads, telemetry or account are required. **Settings → About → Check for updates** contacts GitHub only when you click it. The app reads the latest stable version and opens the download page in your browser on request.
+
+The interface uses a strict Content Security Policy and serves previews from a private local address. Saving creates new files.
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-Release builds are made by GitHub Actions from this repository's source ([workflow](.github/workflows/release.yml)), and each signing request is approved by hand.
+The current downloads are unsigned. The [release workflow](.github/workflows/release.yml) includes optional signing through [SignPath.io](https://about.signpath.io) and [SignPath Foundation](https://signpath.org). Signing requires configuration and manual approval.
 
 | Role | Members |
 |---|---|
@@ -162,33 +227,37 @@ Release builds are made by GitHub Actions from this repository's source ([workfl
 
 ## Build from source
 
-You need [Rust](https://rustup.rs) (MSVC toolchain), [NASM](https://www.nasm.us) and [Ninja](https://ninja-build.org) (`pip install ninja`) on your `PATH` (Ninja builds the JPEG XL encoder with MSVC), and [Node.js](https://nodejs.org).
+Use `main` for stable or [`video-4.0`](https://github.com/eslamoustafa/squeeze-studio/tree/video-4.0) for the video beta. On Windows, install [Rust](https://rustup.rs) with the MSVC toolchain, Visual Studio C++ Build Tools, [Node.js](https://nodejs.org), [NASM](https://www.nasm.us), [CMake](https://cmake.org) and [Ninja](https://ninja-build.org). Make sure the tools are on your `PATH`.
 
 ```powershell
-npm install
-npm test           # engine tests
-npm start          # run the app
+$env:CMAKE_GENERATOR = "Ninja"
+npm ci
+npm test
+npm start          # Close the development app before building
 npm run build      # src-tauri\target\release\squeeze-studio.exe
-npm run smoke      # drives the built app end to end (17 checks)
-$env:SQUEEZE_PDF='C:\path\to\file.pdf'; node scripts/pdf-smoke.cjs   # the PDF flow and the Settings page (8 checks)
-node scripts/screenshots.cjs   # refreshes the README screenshots from the built app
+npm run smoke      # End-to-end checks against the built EXE
 ```
 
 <details>
-<summary>How it's put together</summary>
+<summary>Source layout and additional checks</summary>
 
-- `src-tauri/src/engine.rs` decodes, resizes, colour-manages and encodes images, with its tests.
-- `src-tauri/src/pdf.rs` shrinks PDFs: it recompresses embedded photos, merges duplicate objects and rewrites the file compactly, leaving text and vector content as they are.
-- `src-tauri/src/psd.rs` shrinks Photoshop files: it reads the layer structure, rewrites only the pixel compression and the document history, then reads the result back and compares it with the original.
-- `src-tauri/src/cli.rs` is the command line, the watch folder and the Explorer menu; `meta.rs` handles camera data and `wic.rs` opens HEIC, camera RAW and JPEG XR through Windows.
-- `src-tauri/src/main.rs` is the app: the image queue, two compression workers, previews for huge images, saving and preferences.
-- `src-tauri/src/bridge.js` connects the interface to Rust and draws the window controls.
-- `ui/` is the interface: plain HTML, CSS and JavaScript, with the text in 15 languages (`i18n.js`).
-- `scripts/smoke.cjs` drives the real app through imports, compression, comparison, presets, paste, drag and drop and every save path.
+| Path | Purpose |
+|---|---|
+| [engine.rs](src-tauri/src/engine.rs) | Image decoding, resizing, colour management, encoding and similarity |
+| [pdf.rs](src-tauri/src/pdf.rs) · [psd.rs](src-tauri/src/psd.rs) | PDF photo compression and Photoshop layer verification |
+| [video.rs on the beta branch](https://github.com/eslamoustafa/squeeze-studio/blob/video-4.0/src-tauri/src/video.rs) | Windows Media Foundation video processing |
+| [cli.rs](src-tauri/src/cli.rs) · [meta.rs](src-tauri/src/meta.rs) · [wic.rs](src-tauri/src/wic.rs) | Command line, watch folders, Explorer, metadata and Windows image codecs |
+| [main.rs](src-tauri/src/main.rs) · [bridge.js](src-tauri/src/bridge.js) · [ui](ui/) | Queue, previews, exports and the HTML, CSS and JavaScript interface |
+| [scripts](scripts/) | End-to-end tests and README screenshots |
+
+```powershell
+$env:SQUEEZE_PDF = "C:\path\to\file.pdf"
+node scripts/pdf-smoke.cjs
+node scripts/screenshots.cjs
+```
 
 </details>
 
-
 ## License
 
-Squeeze Studio is free software under the [GNU GPL v3 or later](LICENSE). The projects it builds on and their licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Squeeze Studio is free software under the [GNU GPL v3 or later](LICENSE). See [third-party notices](THIRD-PARTY-NOTICES.md) for the libraries and their licences.

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="212" height="60" viewBox="0 0 212 60">
+  <title>All releases · Notes &amp; checksums</title>
+  <rect x=".5" y=".5" width="211" height="59" rx="10" fill="#101419" stroke="#414952"/>
+  <g transform="translate(17 20)" fill="none" stroke="#d6dee8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 5h14M2 10h14M2 15h8M15 13l3 3-3 3"/>
+  </g>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="51" y="26" font-size="16" font-weight="bold" fill="#d6dee8">All releases</text>
+    <text x="51" y="44" font-size="12.5" fill="#c1c9d2">Notes &amp; checksums</text>
+  </g>
+</svg>
