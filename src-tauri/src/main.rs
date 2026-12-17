@@ -15,7 +15,7 @@ use tauri_plugin_dialog::DialogExt;
 
 type R<T> = Result<T, String>;
 const IMAGE_BASE: &str = "http://squeeze.localhost";
-pub const VALID: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "heic", "heif", "jxl", "bmp", "tif", "tiff", "gif", "svg", "pdf", "psd", "psb"];
+pub const VALID: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "heic", "heif", "jxl", "bmp", "tif", "tiff", "gif", "svg", "pdf", "psd", "psb", "jxr", "wdp", "hdp", "ico", "tga", "qoi", "hdr", "dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr", "iiq", "erf", "mrw", "dcr", "kdc", "mos", "rwl"];
 const BROWSER_READABLE: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "bmp", "pdf"];
 
 struct Item {

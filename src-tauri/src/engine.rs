@@ -95,6 +95,10 @@ fn sniff(b: &[u8]) -> &'static str {
     else if at(0, &[0xFF, 0x0A]) || at(4, b"JXL ") { "jxl" }
     else if crate::psd::is_psd(b) { "psd" }
     else if at(0, &[0xF4, 0xFF, 0x6F]) { "wp2" }
+    else if at(0, b"II\xBC") { "jxr" }
+    else if at(0, &[0, 0, 1, 0]) { "ico" }
+    else if at(0, b"qoif") { "qoi" }
+    else if at(0, b"#?RADIANCE") || at(0, b"#?RGBE") { "hdr" }
     else {
         let head = String::from_utf8_lossy(&b[..b.len().min(4096)]).to_ascii_lowercase();
         if head.contains("<svg") { "svg" } else { "unknown" }
@@ -126,7 +130,6 @@ fn to_srgb(px: &mut Pixels, icc: &[u8]) {
 pub fn decode(b: &[u8]) -> R<Decoded> {
     match sniff(b) {
         "wp2" => Err("WebP 2 images can't be opened.".into()),
-        "unknown" => Err("This file isn't a supported image.".into()),
         "svg" => decode_svg(b),
         "jxl" => decode_jxl(b),
         "avif" => decode_avif(b),
@@ -135,13 +138,43 @@ pub fn decode(b: &[u8]) -> R<Decoded> {
             Decoded { px, format: "psd", has_alpha, pages: 1, depth16: false, has_profile: false, exif: None }
         }),
         "heic" => crate::wic::decode(b).map(|(px, has_alpha)| Decoded { px, format: "heic", has_alpha, pages: 1, depth16: false, has_profile: false, exif: None }),
+        "jxr" => crate::wic::decode_as(b, "This JPEG XR image can't be opened.").map(|(px, has_alpha)| Decoded { px, format: "jxr", has_alpha, pages: 1, depth16: false, has_profile: false, exif: None }),
+        // Camera RAW: TIFF-shaped ones (NEF, ARW, DNG, CR2) are told apart from real TIFFs by Windows' codec.
+        "tiff" if !crate::wic::plain_tiff(b) => decode_camera(b),
+        // Only extensions in VALID get here, so a file without a known signature is a RAW (CR3, RAF, ORF, RW2) or a TGA.
+        "unknown" => decode_camera(b).or_else(|e| decode_raster(b, "tga").map_err(|_| e)),
         fmt => decode_raster(b, fmt),
     }
 }
 
+fn decode_camera(b: &[u8]) -> R<Decoded> {
+    crate::wic::decode_as(b, crate::wic::NEEDS_RAW).map(|(px, has_alpha)| Decoded { px, format: "raw", has_alpha, pages: 1, depth16: false, has_profile: false, exif: None })
+}
+
+/// HDR (linear light, 1.0 = SDR white) to 8-bit sRGB. Extended Reinhard on the brightest channel keeps hues and
+/// makes the 99.9th-percentile highlight white; content that is already SDR passes through unchanged.
+pub fn tonemap(f: &[f32]) -> Vec<u8> {
+    let peak = |p: &[f32]| p[0].max(p[1]).max(p[2]);
+    let clean = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+    let step = (f.len() / 4 / 1_000_000).max(1);
+    let mut sample: Vec<f32> = f.chunks_exact(4).step_by(step).map(|p| clean(peak(p))).collect();
+    let lw = if sample.is_empty() { 1.0 } else {
+        let k = (sample.len() - 1) * 999 / 1000;
+        *sample.select_nth_unstable_by(k, f32::total_cmp).1
+    }.max(1.0);
+    let srgb = |c: f32| { let c = c.clamp(0.0, 1.0); (if c <= 0.003_130_8 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 } * 255.0 + 0.5) as u8 };
+    f.chunks_exact(4).flat_map(|p| {
+        let m = clean(peak(p));
+        // Scale so the peak channel m becomes m(1 + m/lw²)/(1 + m): identity when lw = 1, lw maps to 1.
+        let s = if m > 0.0 && lw > 1.0 { (1.0 + m / (lw * lw)) / (1.0 + m) } else { 1.0 };
+        [srgb(clean(p[0]) * s), srgb(clean(p[1]) * s), srgb(clean(p[2]) * s), (clean(p[3]).min(1.0) * 255.0 + 0.5) as u8]
+    }).collect()
+}
+
 fn decode_raster(b: &[u8], fmt: &'static str) -> R<Decoded> {
     use image::ImageDecoder;
-    let mut reader = image::ImageReader::new(Cursor::new(b)).with_guessed_format().map_err(err)?;
+    let mut reader = image::ImageReader::new(Cursor::new(b));
+    if fmt == "tga" { reader.set_format(image::ImageFormat::Tga) } else { reader = reader.with_guessed_format().map_err(err)? }
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(3 << 30);
     reader.limits(limits);
@@ -166,8 +199,13 @@ fn decode_raster(b: &[u8], fmt: &'static str) -> R<Decoded> {
             .unwrap_or(1),
         _ => 1,
     };
-    let rgba = img.to_rgba8();
-    let mut px = Pixels { width: rgba.width(), height: rgba.height(), data: rgba.into_raw() };
+    let mut px = if matches!(img, image::DynamicImage::ImageRgb32F(_) | image::DynamicImage::ImageRgba32F(_)) {
+        let f = img.to_rgba32f();
+        Pixels { width: f.width(), height: f.height(), data: tonemap(f.as_raw()) }
+    } else {
+        let rgba = img.to_rgba8();
+        Pixels { width: rgba.width(), height: rgba.height(), data: rgba.into_raw() }
+    };
     if let Some(icc) = &icc {
         to_srgb(&mut px, icc);
     }
@@ -853,6 +891,16 @@ mod tests {
     }
     fn png(p: &Pixels) -> Vec<u8> { png_fast(p).unwrap() }
     fn run(src: &[u8], o: Value) -> Output { compress(src, &o).unwrap() }
+
+    #[test]
+    fn tonemap_keeps_sdr_and_tames_hdr() {
+        let sdr = [0.5f32, 0.25, 1.0, 1.0];
+        assert_eq!(tonemap(&sdr), [188, 137, 255, 255], "SDR is only gamma-encoded");
+        let hdr: Vec<f32> = (0..1000).flat_map(|i| { let v = i as f32 / 100.0; [v, v * 0.5, 0.0, 1.0] }).collect();
+        let out = tonemap(&hdr);
+        assert!(out[999 * 4] >= 250 && out[999 * 4 + 1] < out[999 * 4], "peak white, hue kept");
+        assert!(out[500 * 4] < 250, "highlights below the peak are not clipped");
+    }
 
     #[test]
     fn every_format_encodes_and_decodes_back() {

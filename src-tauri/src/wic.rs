@@ -1,28 +1,58 @@
-//! HEIC/HEIF through Windows' own codecs (WIC), so no HEVC decoder ships in the app.
+//! HEIC/HEIF, camera RAW and JPEG XR through Windows' own codecs (WIC), so no such decoders ship in the app.
 use crate::engine::{Pixels, R, MAX_PIXELS};
 use windows::core::w;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
 
 const NEEDS_CODEC: &str = "HEIC needs the free HEIF Image Extensions from the Microsoft Store.";
+pub const NEEDS_RAW: &str = "This file isn't a supported image. Camera RAW files need the free Raw Image Extension from the Microsoft Store.";
 
 pub fn decode(b: &[u8]) -> R<(Pixels, bool)> {
+    decode_as(b, NEEDS_CODEC)
+}
+
+/// False when a Windows codec claims a TIFF-shaped file as something else, such as a NEF, ARW or DNG camera RAW.
+pub fn plain_tiff(b: &[u8]) -> bool {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let Ok(factory) = CoCreateInstance::<_, IWICImagingFactory>(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) else { return true };
+        let Ok(stream) = factory.CreateStream() else { return true };
+        if stream.InitializeFromMemory(b).is_err() { return true; }
+        match factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).and_then(|d| d.GetContainerFormat()) {
+            Ok(f) => f == GUID_ContainerFormatTiff,
+            Err(_) => true,
+        }
+    }
+}
+
+/// Decodes with whichever Windows codec reads the file; HDR pixels are tone-mapped to SDR.
+pub fn decode_as(b: &[u8], needs: &str) -> R<(Pixels, bool)> {
+    let needs = || needs.to_string();
     unsafe {
         // Already initialised in another mode is fine: WIC works in either.
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
         let stream = factory.CreateStream().map_err(|e| e.to_string())?;
         stream.InitializeFromMemory(b).map_err(|e| e.to_string())?;
-        let decoder = factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).map_err(|_| NEEDS_CODEC.to_string())?;
-        let frame = decoder.GetFrame(0).map_err(|_| NEEDS_CODEC.to_string())?;
+        let decoder = factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).map_err(|_| needs())?;
+        let frame = decoder.GetFrame(0).map_err(|_| needs())?;
         let (mut w, mut h) = (0u32, 0u32);
         frame.GetSize(&mut w, &mut h).map_err(|e| e.to_string())?;
         if w == 0 || h == 0 || w as u64 * h as u64 > MAX_PIXELS {
             return Err(format!("Image is {w} × {h}. The limit is {} megapixels.", MAX_PIXELS / 1_000_000));
         }
-        let rgba = WICConvertBitmapSource(&GUID_WICPixelFormat32bppRGBA, &frame).map_err(|_| NEEDS_CODEC.to_string())?;
-        let mut data = vec![0u8; w as usize * h as usize * 4];
-        rgba.CopyPixels(std::ptr::null(), w * 4, &mut data).map_err(|_| NEEDS_CODEC.to_string())?;
+        let data = if frame.GetPixelFormat().is_ok_and(|f| HDR_FORMATS.contains(&f)) {
+            let f = WICConvertBitmapSource(&GUID_WICPixelFormat128bppRGBAFloat, &frame).map_err(|_| needs())?;
+            let mut buf = vec![0f32; w as usize * h as usize * 4];
+            let bytes = std::slice::from_raw_parts_mut(buf.as_mut_ptr().cast::<u8>(), buf.len() * 4);
+            f.CopyPixels(std::ptr::null(), w * 16, bytes).map_err(|_| needs())?;
+            crate::engine::tonemap(&buf)
+        } else {
+            let rgba = WICConvertBitmapSource(&GUID_WICPixelFormat32bppRGBA, &frame).map_err(|_| needs())?;
+            let mut data = vec![0u8; w as usize * h as usize * 4];
+            rgba.CopyPixels(std::ptr::null(), w * 4, &mut data).map_err(|_| needs())?;
+            data
+        };
         let mut px = Pixels { data, width: w, height: h };
         if let Some(o) = orientation(&frame) {
             px = orient(px, o);
@@ -31,6 +61,9 @@ pub fn decode(b: &[u8]) -> R<(Pixels, bool)> {
         Ok((px, alpha))
     }
 }
+
+/// Linear light pixel formats: Windows HDR screenshots (JPEG XR) arrive as half floats.
+const HDR_FORMATS: [windows::core::GUID; 6] = [GUID_WICPixelFormat64bppRGBAHalf, GUID_WICPixelFormat64bppRGBHalf, GUID_WICPixelFormat48bppRGBHalf, GUID_WICPixelFormat128bppRGBAFloat, GUID_WICPixelFormat128bppRGBFloat, GUID_WICPixelFormat64bppRGBAFixedPoint];
 
 unsafe fn orientation(frame: &IWICBitmapFrameDecode) -> Option<u16> {
     let reader = frame.GetMetadataQueryReader().ok()?;

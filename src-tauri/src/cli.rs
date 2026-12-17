@@ -201,7 +201,7 @@ pub fn watch_loop(dir: &Path, o: &Value, stop: &AtomicBool, emit: impl Fn(Value)
 
 // ---------- Explorer menu (per user, no admin rights) ----------
 
-const MENU_TYPES: &[&str] = &[".jpg", ".jpeg", ".png", ".webp", ".avif", ".heic", ".heif", ".gif", ".bmp", ".tif", ".tiff", ".jxl", ".svg", ".pdf", ".psd", ".psb"];
+const MENU_TYPES: &[&str] = &[".jpg", ".jpeg", ".png", ".webp", ".avif", ".heic", ".heif", ".gif", ".bmp", ".tif", ".tiff", ".jxl", ".svg", ".pdf", ".psd", ".psb", ".jxr", ".ico", ".tga", ".dng", ".cr2", ".cr3", ".nef", ".arw", ".raf", ".orf", ".rw2"];
 
 fn menu_keys() -> Vec<String> {
     MENU_TYPES.iter().map(|t| format!(r"HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\{t}\shell\SqueezeStudio")).chain([r"HKEY_CURRENT_USER\Software\Classes\Directory\shell\SqueezeStudio".to_string()]).collect()

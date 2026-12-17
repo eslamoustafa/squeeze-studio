@@ -88,11 +88,18 @@ Photoshop files grow over time, partly because of a hidden "document history" li
 
 ![Settings, with every section on one page](docs/screenshots/settings.png)
 
-**Opens:** JPEG, PNG, WebP, AVIF, HEIC (with Microsoft's free HEIF extension), JPEG XL, TIFF, GIF, SVG, BMP, PDF, PSD and PSB. There's no file size limit; a single image can be up to 100 megapixels.
+**Opens:** JPEG, PNG, WebP, AVIF, HEIC (with Microsoft's free HEIF extension), JPEG XL, TIFF, GIF, SVG, BMP, ICO, TGA, QOI, PDF, PSD and PSB, plus:
+
+- **HDR screenshots (JPEG XR, `.jxr`)** from Xbox Game Bar or NVIDIA, and **Radiance HDR (`.hdr`)**. The bright HDR range is tone-mapped so the result looks right as a normal JPEG, WebP or PNG instead of washed out.
+- **Camera RAW**: Canon (CR2, CR3), Nikon (NEF, NRW), Sony (ARW), Fujifilm (RAF), Olympus (ORF), Panasonic (RW2), Pentax (PEF), Samsung (SRW), Adobe DNG and more, through Microsoft's free Raw Image Extension (built into most Windows 11 PCs).
+
+There's no file size limit; a single image can be up to 100 megapixels.
+
 **Saves as:** WebP (also animated), MozJPEG, AVIF, JPEG XL, OxiPNG, fast JPEG, fast PNG, BMP and optimized SVG. PDFs stay PDFs and Photoshop files stay Photoshop files.
 
 ## What's new
 
+- **3.4.0:** Opens HDR screenshots (JPEG XR), camera RAW photos, ICO icons, TGA, QOI and Radiance HDR.
 - **3.3.0:** **Check for updates** in Settings › About. It asks GitHub for the latest version only when you click it, and opens the download page in your browser.
 - **3.2.2:** A cleaner Settings page: notes line up with their settings, every language in the list sits evenly, and opening it no longer outlines the first item. Tidier help text and fresh screenshots.
 - **3.2.1:** Settings is now a single page. Appearance, Language, General and About scroll together, and the side menu jumps to each section and follows as you scroll.
@@ -173,7 +180,7 @@ node scripts/screenshots.cjs   # refreshes the README screenshots from the built
 - `src-tauri/src/engine.rs` decodes, resizes, colour-manages and encodes images, with its tests.
 - `src-tauri/src/pdf.rs` shrinks PDFs: it recompresses embedded photos, merges duplicate objects and rewrites the file compactly, leaving text and vector content as they are.
 - `src-tauri/src/psd.rs` shrinks Photoshop files: it reads the layer structure, rewrites only the pixel compression and the document history, then reads the result back and compares it with the original.
-- `src-tauri/src/cli.rs` is the command line, the watch folder and the Explorer menu; `meta.rs` handles camera data and `wic.rs` opens HEIC through Windows.
+- `src-tauri/src/cli.rs` is the command line, the watch folder and the Explorer menu; `meta.rs` handles camera data and `wic.rs` opens HEIC, camera RAW and JPEG XR through Windows.
 - `src-tauri/src/main.rs` is the app: the image queue, two compression workers, previews for huge images, saving and preferences.
 - `src-tauri/src/bridge.js` connects the interface to Rust and draws the window controls.
 - `ui/` is the interface: plain HTML, CSS and JavaScript, with the text in 15 languages (`i18n.js`).
