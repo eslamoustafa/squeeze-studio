@@ -1,6 +1,6 @@
 [package]
 name = "squeeze-studio"
-version = "3.0.0"
+version = "3.1.0"
 description = "Make images smaller without making them worse"
 edition = "2021"
 license = "GPL-3.0-or-later"
@@ -32,6 +32,9 @@ jxl-oxide = "0.12"
 avif-decode = { version = "3", default-features = false }
 clipboard-win = "5"
 windows-version = "0.1"
+lopdf = "0.48.0"
+flate2 = "1.1.11"
+rayon = "1.12.0"
 
 [profile.release]
 opt-level = 3

@@ -7,7 +7,6 @@ use std::time::Instant;
 
 pub const MAX_PIXELS: u64 = 100_000_000;
 pub const MAX_DIM: u32 = 16_384;
-pub const MAX_FILE: usize = 150 * 1024 * 1024;
 pub const SCREEN: u32 = 2560;
 
 pub type R<T> = Result<T, String>;
@@ -119,9 +118,6 @@ fn to_srgb(px: &mut Pixels, icc: &[u8]) {
 }
 
 pub fn decode(b: &[u8]) -> R<Decoded> {
-    if b.len() > MAX_FILE {
-        return Err("Image file is too large (150 MB maximum).".into());
-    }
     match sniff(b) {
         "wp2" => Err("WebP 2 images can't be opened.".into()),
         "unknown" => Err("This file isn't a supported image.".into()),

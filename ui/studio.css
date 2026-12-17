@@ -375,3 +375,18 @@ html.switching *,html.switching *:before,html.switching *:after{transition:none!
   .save-button span,.caption-status{display:none}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+
+/* PDFs: the window's own viewer shows the original and the compressed file side by side. */
+.pdf-view{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px;animation:fadeIn 220ms ease}
+.pdf-view[hidden]{display:none}
+.pdf-view figure{position:relative;margin:0;min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px}
+.pdf-view figcaption{font-size:12px;font-weight:600;color:var(--stage-ink);opacity:.8;padding-inline:2px}
+.pdf-view iframe{flex:1;width:100%;min-height:0;border:0;border-radius:8px;background:#fff;box-shadow:0 0 0 .5px rgba(255,255,255,.12)}
+.pdf-waiting{position:absolute;inset:28px 0 0;display:grid;place-items:center;border-radius:8px;background:var(--stage-check)}
+.pdf-waiting[hidden]{display:none}
+.doc-thumb{display:grid;place-items:center;color:var(--ink-2);background:var(--control);box-shadow:var(--shadow-control)}
+.doc-thumb .ic{width:18px;height:18px}
+.pdf-value{font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink-2)}
+#pdfQuality{--v:72%}
+.row-off{opacity:.45}
+.pdf-note{margin:12px 4px 0;font-size:12px;line-height:1.5;color:var(--ink-3)}

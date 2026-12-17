@@ -25,6 +25,9 @@ Squeeze Studio is licensed under the GNU General Public License v3.0 or later (s
 | [resvg](https://github.com/linebender/resvg) | Opening SVG images | Apache-2.0 or MIT |
 | [fast_image_resize](https://github.com/Cykooz/fast_image_resize) | Resizing | MIT or Apache-2.0 |
 | [qcms](https://github.com/FirefoxGraphics/qcms) | Converting colour profiles to sRGB | MIT |
+| [lopdf](https://github.com/J-F-Liu/lopdf) | Reading and rewriting PDFs | MIT |
+| [flate2](https://github.com/rust-lang/flate2-rs) | Unpacking compressed images inside PDFs | MIT or Apache-2.0 |
+| [rayon](https://github.com/rayon-rs/rayon) | Compressing a PDF's images in parallel | MIT or Apache-2.0 |
 | [zip](https://github.com/zip-rs/zip2) | ZIP export | MIT |
 | [clipboard-win](https://github.com/DoumanAsh/clipboard-win) | Pasting files copied in Explorer | BSL-1.0 |
 

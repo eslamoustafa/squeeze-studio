@@ -1,5 +1,7 @@
 // Runs before the page: gives the interface its window.studio API.
 (() => {
+  // Only the app window itself; embedded frames such as the PDF previews get nothing.
+  if (window.top !== window) return;
   const saved = __BOOT__;
   const dark = matchMedia('(prefers-color-scheme: dark)').matches;
   const boot = { theme: saved.theme === 'dark' || saved.theme === 'light' ? saved.theme : dark ? 'dark' : 'light', language: saved.language, mica: saved.mica };

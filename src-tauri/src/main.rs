@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod engine;
+mod pdf;
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -10,8 +11,8 @@ use tauri_plugin_dialog::DialogExt;
 
 type R<T> = Result<T, String>;
 const IMAGE_BASE: &str = "http://squeeze.localhost";
-const VALID: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "jxl", "bmp", "tif", "tiff", "gif", "svg"];
-const BROWSER_READABLE: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "bmp"];
+const VALID: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "jxl", "bmp", "tif", "tiff", "gif", "svg", "pdf"];
+const BROWSER_READABLE: &[&str] = &["jpg", "jpeg", "png", "webp", "avif", "bmp", "pdf"];
 
 struct Item {
     id: String,
@@ -142,7 +143,7 @@ async fn pick(app: &AppHandle, folder: bool, multiple: bool) -> Option<Vec<PathB
         if folder {
             d.blocking_pick_folder().and_then(|p| p.into_path().ok()).map(|p| vec![p])
         } else if multiple {
-            d.add_filter("Images", VALID).blocking_pick_files().map(to_paths)
+            d.add_filter("Images and PDFs", VALID).blocking_pick_files().map(to_paths)
         } else {
             None
         }
@@ -208,14 +209,11 @@ async fn add_paths(app: &AppHandle, st: &Arc<Studio>, paths: Vec<PathBuf>) -> R<
                     return Ok(None);
                 }
             }
-            if md.len() as usize > engine::MAX_FILE {
-                return Err("Image file is too large (150 MB maximum).".into());
-            }
             let id = uuid::Uuid::new_v4().to_string();
             let snapshot = st.temp.join(format!("{id}-input.{}", ext_of(&p)));
             std::fs::copy(&p, &snapshot).map_err(|e| e.to_string())?;
             let snap = snapshot.clone();
-            let meta = tauri::async_runtime::spawn_blocking(move || std::fs::read(&snap).map_err(|e| e.to_string()).and_then(|b| engine::inspect(&b)))
+            let meta = tauri::async_runtime::spawn_blocking(move || std::fs::read(&snap).map_err(|e| e.to_string()).and_then(|b| if pdf::is_pdf(&b) { pdf::inspect(&b) } else { engine::inspect(&b) }))
                 .await
                 .map_err(|e| e.to_string())?;
             let meta = match meta {
@@ -289,9 +287,6 @@ fn stash_paste(st: State<'_, Arc<Studio>>, request: tauri::ipc::Request<'_>) -> 
         Some("image/bmp") => "bmp",
         _ => return Err("Unsupported clipboard image.".into()),
     };
-    if bytes.len() > engine::MAX_FILE {
-        return Err("Image file is too large (150 MB maximum).".into());
-    }
     let n = {
         let mut inner = st.lock();
         inner.paste_count += 1;
@@ -319,6 +314,11 @@ async fn preview(st: State<'_, Arc<Studio>>, id: String) -> R<Value> {
         let i = inner.items.iter().find(|i| i.id == id).ok_or("Image was removed.")?;
         (i.path.clone(), i.screen.clone(), i.meta.clone())
     };
+    if meta["kind"] == "pdf" {
+        // The window's own PDF viewer shows documents; no screen copy needed.
+        let url = format!("{IMAGE_BASE}/{id}/original");
+        return Ok(json!({"kind": "pdf", "url": url, "full": url, "screenScale": 1}));
+    }
     let screen = match cached {
         Some(s) => s,
         None => {
@@ -377,6 +377,7 @@ fn mime(p: &Path) -> &'static str {
         "webp" => "image/webp",
         "avif" => "image/avif",
         "bmp" => "image/bmp",
+        "pdf" => "application/pdf",
         _ => "application/octet-stream",
     }
 }
@@ -474,7 +475,7 @@ async fn process_one(app: &AppHandle, st: &Arc<Studio>, id: &str, options: &Arc<
     set("processing", None, None, None);
     emit_item(app, st, id);
     let opts = options.clone();
-    let job = tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| engine::compress(&b, &opts)));
+    let job = tauri::async_runtime::spawn_blocking(move || std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| if pdf::is_pdf(&b) { pdf::compress(&b, &opts) } else { engine::compress(&b, &opts) }));
     // Cancel answers at once; an encode already running finishes in the background and is dropped.
     let r = tokio::select! {
         r = job => r.map_err(|e| e.to_string()).and_then(|r| r),

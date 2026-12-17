@@ -2,20 +2,21 @@
 
 <h1 align="center">Squeeze Studio</h1>
 
-<p align="center">Make images smaller without making them worse. A fast, offline image compressor for Windows, in English and Arabic.</p>
+<p align="center">Make images and PDFs smaller without making them worse. A fast, offline compressor for Windows, in English and Arabic.</p>
 
-<p align="center"><a href="../../releases/latest/download/SqueezeStudio.exe"><b>Download SqueezeStudio.exe</b></a> · 24 MB · Windows 10 and 11</p>
+<p align="center"><a href="../../releases/latest/download/SqueezeStudio.exe"><b>Download SqueezeStudio.exe</b></a> · 25 MB · Windows 10 and 11</p>
 
 ![Squeeze Studio comparing an original photo with its compressed version](docs/screenshots/compare-dark.png)
 
 Drop in a batch of images, pick a preset, and Squeeze Studio compresses each one as it arrives. Drag the divider to compare the original with the result at any zoom, then save one image, a folder or a ZIP. Everything runs on your computer: no uploads, no account, no internet needed.
 
-It uses the codecs behind Google's [Squoosh](https://squoosh.app) (MozJPEG, WebP, AVIF, OxiPNG), compiled natively in Rust, so it is small and quick: one 24 MB file that opens in about half a second.
+It uses the codecs behind Google's [Squoosh](https://squoosh.app) (MozJPEG, WebP, AVIF, OxiPNG), compiled natively in Rust, so it is small and quick: one 25 MB file that opens in about half a second.
 
 ## Features
 
 - **Batch compression.** Add files, a whole folder, drag and drop, or paste with Ctrl+V. Each image is compressed as soon as it's added, and changing a setting updates the result.
 - **See the difference before you save.** Compare with a draggable divider or side by side, zoom smoothly to 100% and beyond, and pan. Huge images (up to 100 megapixels) stay fast because the view loads full resolution only when you zoom in.
+- **PDFs too.** Shrink a heavy PDF by recompressing only the photos inside it. Text, fonts and drawings are never touched, so text stays sharp, selectable and searchable. Choose a preset (Balanced, High quality, Smallest file or Keep images), the image quality and resolution, and compare the original and compressed PDF side by side before saving. Password-protected PDFs are left alone.
 - **The byte meter.** Each image shows its new size against the original. If a result comes out larger, it says so and suggests a fix.
 - **Presets for where the image is going:**
 
@@ -42,7 +43,7 @@ It uses the codecs behind Google's [Squoosh](https://squoosh.app) (MozJPEG, WebP
 | ![Light theme](docs/screenshots/compare-light.png) | ![Arabic, right to left](docs/screenshots/arabic.png) |
 
 **Saves as:** WebP, MozJPEG, AVIF, OxiPNG, fast JPEG, fast PNG and BMP.
-**Opens:** JPEG, PNG, WebP, AVIF, JPEG XL, TIFF, GIF, SVG and BMP.
+**Opens:** JPEG, PNG, WebP, AVIF, JPEG XL, TIFF, GIF, SVG, BMP and PDF. There's no file size limit; a single image can be up to 100 megapixels.
 
 ## Install
 
@@ -65,7 +66,7 @@ Get-FileHash .\SqueezeStudio.exe -Algorithm SHA256
 
 - **Fully offline.** The app makes no network requests and has no telemetry. Images never leave your computer.
 - **Locked-down window.** The interface runs under a strict Content Security Policy and can only reach a small set of local commands; images are served from a private local address.
-- **Your files stay untouched.** Compression works on a private copy of each image, and saving only ever creates new files.
+- **Your files stay untouched.** Compression works on a private copy of each file, and saving only ever creates new files.
 - **Open source.** All of the code is here to read and build yourself.
 
 ## Build from source
@@ -78,12 +79,14 @@ npm test           # engine tests
 npm start          # run the app
 npm run build      # src-tauri\target\release\squeeze-studio.exe
 npm run smoke      # drives the built app end to end (17 checks)
+$env:SQUEEZE_PDF='C:\path\to\file.pdf'; node scripts/pdf-smoke.cjs   # the PDF flow (7 checks)
 ```
 
 <details>
 <summary>How it's put together</summary>
 
 - `src-tauri/src/engine.rs` decodes, resizes, colour-manages and encodes images, with its tests.
+- `src-tauri/src/pdf.rs` shrinks PDFs: it recompresses embedded photos, merges duplicate objects and rewrites the file compactly, leaving text and vector content as they are.
 - `src-tauri/src/main.rs` is the app: the image queue, two compression workers, previews for huge images, saving and preferences.
 - `src-tauri/src/bridge.js` connects the interface to Rust and draws the window controls.
 - `ui/` is the interface: plain HTML, CSS and JavaScript, with the English and Arabic text.

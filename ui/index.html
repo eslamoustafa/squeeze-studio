@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en" dir="ltr">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' http://squeeze.localhost data: blob:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' http://squeeze.localhost data: blob:; frame-src http://squeeze.localhost; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Squeeze Studio</title>
 <script src="boot.js"></script>
 <link rel="preload" href="fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
@@ -55,6 +55,7 @@
         </div>
       </div>
       <div id="imageView" hidden><div id="imageMover"><div id="beforePane"><img id="beforeImage" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" draggable="false" alt="Original image"></div><div id="afterClip"><img id="afterImage" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" draggable="false" alt="Compressed image"></div></div><button id="wipeLine" aria-label="Drag comparison divider"><span><i class="ic" style="--i:url(icons/move-horizontal.svg)"></i></span></button><div class="image-label before" data-t="original">Original</div><div class="image-label after" data-t="compressed">Compressed</div><input type="range" min="0" max="100" value="50" id="wipeRange" aria-label="Before and after comparison"></div>
+      <div id="pdfView" class="pdf-view" hidden><figure><figcaption data-t="original">Original</figcaption><iframe id="pdfBefore" title="Original PDF"></iframe></figure><figure><figcaption data-t="compressed">Compressed</figcaption><iframe id="pdfAfter" title="Compressed PDF"></iframe><div class="pdf-waiting" id="pdfWaiting"><span class="spinner"></span></div></figure></div>
       <div class="stage-hud" id="stageHud" hidden>
         <div class="view-tabs" role="group" aria-label="Compare view"><button class="active" id="viewWipe" data-tip="wipe"><i class="ic" style="--i:url(icons/move-horizontal.svg)"></i><span data-t="compare">Compare</span></button><button id="viewSplit" data-tip="split"><i class="ic" style="--i:url(icons/columns-2.svg)"></i><span data-t="sideBySide">Side by side</span></button></div>
         <span class="hud-rule" aria-hidden="true"></span>
@@ -80,6 +81,7 @@
   <aside class="inspector" aria-label="Settings">
     <div class="panel-title"><h2 data-t="settings">Settings</h2><button class="text-button" id="reset" data-t="reset">Reset</button></div>
     <div class="settings-scroll" id="settingsScroll">
+      <div id="imageSettings">
       <div class="group">
         <div class="row"><label for="preset" data-t="preset">Preset</label><select id="preset"><option value="balanced" data-t="balanced">Balanced</option><option value="quality" data-t="highQuality">High quality</option><option value="small" data-t="smallest">Smallest file</option><option value="lossless" data-t="pixelPerfect">Lossless</option><option value="web" data-t="webReady">Web, max 1920 px</option><option value="portfolio" data-t="presetPortfolio">Portfolio, 2560 px</option><option value="behance" data-t="presetBehance">Behance, 1400 px</option><option value="dribbble" data-t="presetDribbble">Dribbble, 1600 × 1200</option><option value="instagram" data-t="presetInstagram">Instagram, 1080 px</option><option value="under1mb" data-t="presetUnder1mb">Under 1 MB</option><option value="custom" data-t="custom">Custom settings</option></select></div>
         <div class="row"><label for="format" data-t="outputFormat">Output format</label><select id="format"></select></div>
@@ -92,6 +94,17 @@
       <details id="colorDetails"><summary><span><i class="ic chevron" style="--i:url(icons/chevron-right.svg)"></i><span data-t="colorOptions">Colors</span></span></summary><div class="details-content group"><label class="check-row"><input id="quantize" type="checkbox"><span data-t="reduceColors">Reduce color palette</span></label><div class="two-fields"><div class="field"><label for="colors" data-t="colors">Colors</label><input id="colors" type="number" min="2" max="256" value="256"></div><div class="field"><label for="dither" data-t="dither">Dithering</label><input id="dither" type="number" min="0" max="1" step="0.1" value="1"></div></div><label class="check-row"><input id="grayscale" type="checkbox"><span data-t="grayscale">Convert to grayscale</span></label><div class="field"><label for="background" data-t="background">Background for JPEG / BMP</label><input id="background" type="color" value="#ffffff"></div><div class="field"><label for="subsampling" data-t="subsampling">Chroma sampling</label><select id="subsampling"><option value="420" data-t="chromaDefault">4:2:0, smaller photos</option><option value="444" data-t="chromaFull">4:4:4, sharper color</option></select></div></div></details>
       <details id="advancedDetails"><summary><span><i class="ic chevron" style="--i:url(icons/chevron-right.svg)"></i><span data-t="advanced">Advanced</span></span></summary><div class="details-content group"><div id="advancedFields"></div></div></details>
       <details id="batchDetails"><summary><span><i class="ic chevron" style="--i:url(icons/chevron-right.svg)"></i><span data-t="batchOptions">Export</span></span></summary><div class="details-content group"><label class="check-row"><input id="firstFrame" type="checkbox"><span data-t="firstFrame">Animated images: first frame only</span></label><small data-t="animationHint">Animation is not preserved. Leave off to skip animated files.</small><div class="field"><label for="suffix" data-t="filenameSuffix">Filename suffix</label><input id="suffix" type="text" value="-squeezed" maxlength="40"></div></div></details>
+      </div>
+      <div id="pdfSettings" hidden>
+        <div class="group">
+          <div class="row"><label for="pdfPreset" data-t="preset">Preset</label><select id="pdfPreset"><option value="balanced" data-t="pdfBalanced">Balanced</option><option value="quality" data-t="pdfQualityPreset">High quality</option><option value="small" data-t="pdfSmall">Smallest file</option><option value="keep" data-t="pdfKeep">Keep images as they are</option><option value="custom" data-t="custom">Custom</option></select></div>
+          <div class="row stacked" id="pdfQualityField"><div class="field-top"><label for="pdfQuality" data-t="pdfImageQuality">Image quality</label><span class="pdf-value" id="pdfQualityValue">75</span></div><input type="range" id="pdfQuality" min="10" max="100" value="75"></div>
+          <div class="row" id="pdfPpiRow"><label for="pdfPpi" data-t="pdfResolution">Image resolution</label><select id="pdfPpi"><option value="0" data-t="pdfPpiAll">Keep all detail</option><option value="300" data-t="pdfPpi300">Print, 300 ppi</option><option value="200" data-t="pdfPpi200">Sharp, 200 ppi</option><option value="150" data-t="pdfPpi150">Screen, 150 ppi</option><option value="100" data-t="pdfPpi100">Small, 100 ppi</option></select></div>
+          <label class="row toggle-row" id="pdfGrayRow"><span data-t="pdfGray">Black-and-white images</span><input id="pdfGray" type="checkbox" role="switch"><i></i></label>
+          <label class="row toggle-row"><span data-t="pdfStrip">Remove hidden data</span><input id="pdfStrip" type="checkbox" role="switch" checked><i></i></label>
+        </div>
+        <p class="pdf-note" data-t="pdfNote">Text, fonts and drawings stay exactly as they are. Only the photos inside are recompressed.</p>
+      </div>
     </div>
     <div class="compress-area"><button class="button compress-button" id="compressAll" disabled><i class="ic" style="--i:url(icons/refresh-cw.svg)"></i><span data-t="compressImages">Recompress</span></button><button class="button" id="cancelBtn" hidden><i class="ic" style="--i:url(icons/square.svg)"></i><span data-t="stop">Stop processing</span></button></div>
   </aside>
