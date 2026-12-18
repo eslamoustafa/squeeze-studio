@@ -3,30 +3,24 @@
 <h1 align="center">Squeeze Studio</h1>
 
 <p align="center">
-  <strong>Compress images, PDFs and Photoshop files on Windows. Try video in the beta.</strong><br>
+  <strong>Compress images, PDFs, Photoshop files and videos on Windows.</strong><br>
   Free and open source · Works offline · No installer · 15 languages
 </p>
 
 <p align="center">
-  <a href="https://github.com/eslamoustafa/squeeze-studio/releases/latest/download/SqueezeStudio.exe"><img src="docs/buttons/stable.svg" alt="Download stable 3.4.0 for Windows x64" width="176" height="28"></a>
-  <a href="https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.3/SqueezeStudio.exe"><img src="docs/buttons/beta.svg" alt="Download 4.0.0-beta.3 for Windows x64 with video compression" width="205" height="28"></a>
+  <a href="https://github.com/eslamoustafa/squeeze-studio/releases/latest/download/SqueezeStudio.exe"><img src="docs/buttons/stable.svg" alt="Download Squeeze Studio 3.5.0 for Windows x64" width="176" height="28"></a>
   <a href="https://github.com/eslamoustafa/squeeze-studio/releases"><img src="docs/buttons/releases.svg" alt="All releases, notes and SHA-256 checksums" width="196" height="28"></a>
 </p>
 
 <p align="center">
   <a href="#supported-formats">Supported formats</a> ·
   <a href="#unsupported-formats">Unsupported formats</a> ·
-  <a href="#video-beta">Video beta</a> ·
+  <a href="#video">Video</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#command-line">Command line</a>
 </p>
 
-| Which version should I download? | Best for | Windows 10 / 11 · 64-bit |
-|---|---|---|
-| **[Stable 3.4.0](https://github.com/eslamoustafa/squeeze-studio/releases/latest)** | Everyday use with images, PDFs, PSDs and PSBs | [Download EXE · 32.5 MB](https://github.com/eslamoustafa/squeeze-studio/releases/latest/download/SqueezeStudio.exe) |
-| **[Beta 4.0.0-beta.3](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.3)** | Everything in stable, plus video and per-file cancellation | [Download EXE · 31.2 MB](https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.3/SqueezeStudio.exe) |
-
-Both downloads are named `SqueezeStudio.exe`. **Put them in separate folders** to keep their settings separate. The in-app update check follows stable releases.
+Windows 10 and 11, 64-bit. One file, nothing to install.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/compare-dark.png">
@@ -41,16 +35,16 @@ Drop in a folder, compare the originals with the compressed copies, then save th
 
 ### Images and animation
 
-| Input | Stable | Beta | Output and limitations |
-|---|---|---|---|
-| JPEG / JPG, PNG, WebP, AVIF, JPEG XL (JXL), BMP | Yes | Yes | Choose any of these six still-image formats. BMP is uncompressed. |
-| TIFF / TIF, ICO, TGA, QOI | Yes | Yes | Export a still image in one of the six formats above. No TIFF or icon export. |
-| HEIC, HEIF | Windows | Windows | Convert to a still image. May need HEIF Image Extensions and a compatible codec. |
-| Camera RAW, including DNG, CR2, CR3, NEF, ARW, RAF, ORF and RW2 | Windows | Windows | Export a rendered image. Camera support depends on the Windows Raw Image Extension. |
-| JPEG XR (JXR, WDP, HDP) | Windows | Windows | Convert HDR screenshots to a standard-range image. |
-| Radiance HDR (.hdr) | Yes | Yes | Tone-map to a standard-range image such as JPEG or PNG. |
-| GIF, animated WebP | Yes | Yes | Save animation as WebP, or choose **First frame only** for a still. No GIF export. |
-| SVG | Yes | Yes | Choose SVG to keep vectors, or export a raster image. |
+| Input | Supported | Output and limitations |
+|---|---|---|
+| JPEG / JPG, PNG, WebP, AVIF, JPEG XL (JXL), BMP | Yes | Choose any of these six still-image formats. BMP is uncompressed. |
+| TIFF / TIF, ICO, TGA, QOI | Yes | Export a still image in one of the six formats above. No TIFF or icon export. |
+| HEIC, HEIF | Windows | Convert to a still image. May need HEIF Image Extensions and a compatible codec. |
+| Camera RAW, including DNG, CR2, CR3, NEF, ARW, RAF, ORF and RW2 | Windows | Export a rendered image. Camera support depends on the Windows Raw Image Extension. |
+| JPEG XR (JXR, WDP, HDP) | Windows | Convert HDR screenshots to a standard-range image. |
+| Radiance HDR (.hdr) | Yes | Tone-map to a standard-range image such as JPEG or PNG. |
+| GIF, animated WebP | Yes | Save animation as WebP, or choose **First frame only** for a still. No GIF export. |
+| SVG | Yes | Choose SVG to keep vectors, or export a raster image. |
 
 <details>
 <summary>All camera RAW extensions accepted by the file picker</summary>
@@ -61,25 +55,25 @@ Drop in a folder, compare the originals with the compressed copies, then save th
 
 ### Documents and design files
 
-| Input | Stable | Beta | Output and limitations |
-|---|---|---|---|
-| PDF | Yes | Yes | PDF. Recompress embedded photos while preserving text, fonts and vector drawings. Locked PDFs are skipped. |
-| Photoshop PSD, PSB | Yes | Yes | Same format with editable layers. Layer pixels are verified before the smaller copy is accepted. Some colour modes and bit depths have limited previews. |
+| Input | Supported | Output and limitations |
+|---|---|---|
+| PDF | Yes | PDF. Recompress embedded photos while preserving text, fonts and vector drawings. Locked PDFs are skipped. |
+| Photoshop PSD, PSB | Yes | Same format with editable layers. Layer pixels are verified before the smaller copy is accepted. Some colour modes and bit depths have limited previews. |
 
 ### Video
 
-| Input container | Stable | Beta | Output and limitations |
-|---|---|---|---|
-| MP4, M4V, MOV | No | Windows | MP4 with H.264 or hardware HEVC, plus AAC or no sound. |
-| MKV, WebM | No | Windows | MP4. Some MKVs report the wrong frame rate and are rejected. |
-| AVI, WMV, ASF | No | Windows | MP4 if Windows Media Foundation can decode the streams. |
-| MTS, M2TS, TS, 3GP, 3G2 | No | Windows | MP4. Compatibility depends on the recording and installed codecs. |
+| Input container | Supported | Output and limitations |
+|---|---|---|
+| MP4, M4V, MOV | Windows | MP4 with H.264 or hardware HEVC, plus AAC or no sound. |
+| MKV, WebM | Windows | MP4. Some MKVs report the wrong frame rate and are rejected. |
+| AVI, WMV, ASF | Windows | MP4 if Windows Media Foundation can decode the streams. |
+| MTS, M2TS, TS, 3GP, 3G2 | Windows | MP4. Compatibility depends on the recording and installed codecs. |
 
 The extension identifies the container. For example, two MP4s can use different video codecs. HEVC, VP9 and AV1 inputs may need Microsoft Store extensions. The original preview may show a still frame even when conversion works.
 
 ## Unsupported formats
 
-These are examples where reducing embedded media or converting uncompressed data could save space. Neither release supports these workflows today. This list is not a release schedule.
+These are examples where reducing embedded media or converting uncompressed data could save space. Squeeze Studio does not support these workflows today. This list is not a release schedule.
 
 | Format or workflow | Why a smaller copy could help |
 |---|---|
@@ -90,9 +84,7 @@ These are examples where reducing embedded media or converting uncompressed data
 | Illustrator (.ai) and InDesign (.indd) | Documents with embedded high-resolution images can be much larger than their screen previews. |
 | Uncompressed WAV and AIFF audio | Long PCM recordings could be smaller with lossless audio compression. |
 
-## Video beta
-
-[Download the video beta](https://github.com/eslamoustafa/squeeze-studio/releases/download/v4.0.0-beta.3/SqueezeStudio.exe) · [Release notes](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.3) · [Video source](https://github.com/eslamoustafa/squeeze-studio/tree/video-4.0)
+## Video
 
 - **Start with Balanced.** It caps the shorter side at 1080 pixels by default. Choose **High quality** or adjust resolution to retain 4K.
 - **Choose a codec.** H.264 is the default. HEVC appears on PCs with a compatible hardware encoder. It can save space, but some browsers cannot play it.
@@ -104,17 +96,17 @@ These are examples where reducing embedded media or converting uncompressed data
 
 ## Getting started
 
-1. Download the version you want above. Windows 10 or 11 x64 with Microsoft Edge WebView2 is required.
+1. Download `SqueezeStudio.exe` above. Windows 10 or 11 x64 with Microsoft Edge WebView2 is required.
 2. Run `SqueezeStudio.exe`. Settings are saved beside the executable when the folder is writable.
 3. Drop files or a folder into the window. Compression starts automatically unless you disable it in Settings.
 4. Compare the result, then save one copy, a folder, a ZIP, or copies beside the originals.
 
-**Limits.** Up to 2,000 files per queue and 100 megapixels per image. Animated WebP export allows up to 400 megapixels across all frames. ZIP export accepts up to 128 MiB of results. For larger batches, save to a folder.
+**Limits.** Up to 2,000 files per queue and 100 megapixels per image. Photoshop files have no size limit. Animated WebP export allows up to 400 megapixels across all frames. ZIP export accepts up to 128 MiB of results. For larger batches, save to a folder.
 
 <details>
 <summary>Verify a download</summary>
 
-The current downloads are unsigned, so Windows SmartScreen may display a warning. Get `SHA256SUMS.txt` from the matching [stable](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v3.4.0) or [beta](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.3) release. Compare its value with the output of this command in the download folder.
+The current downloads are unsigned, so Windows SmartScreen may display a warning. Get `SHA256SUMS.txt` from the [release page](https://github.com/eslamoustafa/squeeze-studio/releases/latest). Compare its value with the output of this command in the download folder.
 
 ```powershell
 Get-FileHash .\SqueezeStudio.exe -Algorithm SHA256
@@ -180,13 +172,12 @@ These are individual examples. Savings depend on the embedded images and their e
 - Set a filename template such as `{name}-{w}w`, export extra image widths or watch a folder for new files. Watched results go into a `Squeezed` subfolder.
 - Enable **Compress with Squeeze Studio** in Settings for File Explorer. On Windows 11, look under **Show more options**.
 - Choose system, light, dark or AMOLED mode, seven accent colours and reduced motion. [View settings](docs/screenshots/settings.png) · [View Arabic layout](docs/screenshots/arabic.png)
-- Available in English, Arabic, Spanish, French, German, Portuguese, Italian, Russian, Turkish, Chinese, Japanese, Korean, Hindi, Indonesian and Persian. Arabic and Persian use right-to-left layouts.
+- Available in English, Arabic, Spanish, French, German, Portuguese, Italian, Russian, Turkish, Chinese, Japanese, Korean, Hindi, Indonesian and Persian. Arabic and Persian keep the same layout as English, with right-to-left text.
 
 ## What's new
 
-- **[4.0.0-beta.3](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.3)** makes 1–2 GB Photoshop files finish in seconds, accepts PSDs over 100 megapixels, restores the stable look and makes the window buttons and Settings respond instantly.
-- **[4.0.0-beta.2](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v4.0.0-beta.2)** adds video compression, hardware acceleration, trimming, HEVC where available, and per-file cancellation.
-- **[3.4.0 stable](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v3.4.0)** adds JPEG XR and Radiance HDR, camera RAW, ICO, TGA and QOI.
+- **[3.5.0](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v3.5.0)** adds video compression with GPU acceleration, trimming and HEVC where available, per-file cancellation, 1–2 GB Photoshop files in seconds, PSDs over 100 megapixels, responsive window buttons, and Arabic with the same layout as English.
+- **[3.4.0](https://github.com/eslamoustafa/squeeze-studio/releases/tag/v3.4.0)** adds JPEG XR and Radiance HDR, camera RAW, ICO, TGA and QOI.
 - **[Earlier releases](https://github.com/eslamoustafa/squeeze-studio/releases)** cover PDF and Photoshop support, JPEG XL, custom presets, watch folders, languages and manual update checks.
 
 ## Command line
@@ -201,7 +192,7 @@ Run these examples in PowerShell from the folder containing the EXE. Use `--out`
 .\SqueezeStudio.exe compress --help | Out-Host
 ```
 
-With the **video beta** you can also run
+Videos work the same way:
 
 ```powershell
 .\SqueezeStudio.exe compress --preset balanced --height 720 --audio none .\clip.mp4 | Out-Host
@@ -228,7 +219,7 @@ The current downloads are unsigned. The [release workflow](.github/workflows/rel
 
 ## Build from source
 
-Use `main` for stable or [`video-4.0`](https://github.com/eslamoustafa/squeeze-studio/tree/video-4.0) for the video beta. On Windows, install [Rust](https://rustup.rs) with the MSVC toolchain, Visual Studio C++ Build Tools, [Node.js](https://nodejs.org), [NASM](https://www.nasm.us), [CMake](https://cmake.org) and [Ninja](https://ninja-build.org). Make sure the tools are on your `PATH`.
+On Windows, install [Rust](https://rustup.rs) with the MSVC toolchain, Visual Studio C++ Build Tools, [Node.js](https://nodejs.org), [NASM](https://www.nasm.us), [CMake](https://cmake.org) and [Ninja](https://ninja-build.org). Make sure the tools are on your `PATH`.
 
 ```powershell
 $env:CMAKE_GENERATOR = "Ninja"
@@ -246,7 +237,7 @@ npm run smoke      # End-to-end checks against the built EXE
 |---|---|
 | [engine.rs](src-tauri/src/engine.rs) | Image decoding, resizing, colour management, encoding and similarity |
 | [pdf.rs](src-tauri/src/pdf.rs) · [psd.rs](src-tauri/src/psd.rs) | PDF photo compression and Photoshop layer verification |
-| [video.rs on the beta branch](https://github.com/eslamoustafa/squeeze-studio/blob/video-4.0/src-tauri/src/video.rs) | Windows Media Foundation video processing |
+| [video.rs](src-tauri/src/video.rs) | Windows Media Foundation video processing |
 | [cli.rs](src-tauri/src/cli.rs) · [meta.rs](src-tauri/src/meta.rs) · [wic.rs](src-tauri/src/wic.rs) | Command line, watch folders, Explorer, metadata and Windows image codecs |
 | [main.rs](src-tauri/src/main.rs) · [bridge.js](src-tauri/src/bridge.js) · [ui](ui/) | Queue, previews, exports and the HTML, CSS and JavaScript interface |
 | [scripts](scripts/) | End-to-end tests and README screenshots |

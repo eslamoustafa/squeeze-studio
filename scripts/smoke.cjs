@@ -1,6 +1,6 @@
 const fs=require('node:fs/promises'),path=require('node:path'),assert=require('node:assert/strict'),sharp=require('sharp');
 const {launch,waitForFile}=require('./tauri-harness.cjs');
-const root=path.join(__dirname,'..'),work=path.join(root,'qa','run-'+Date.now());
+const root=path.join(__dirname,'..'),qa=process.env.SQUEEZE_QA||path.join(root,'qa'),work=path.join(qa,'run-'+Date.now());
 let app,page;const checks=[],errors=[];
 async function idle(){await page.waitForFunction(()=>document.querySelector('#cancelBtn').hidden,{timeout:60000});}
 async function currentDone(){await page.waitForFunction(()=>{const row=document.querySelector('li.current .status-pill');return row&&(row.classList.contains('done')||row.classList.contains('optimized'))&&document.querySelector('#cancelBtn').hidden;},{timeout:60000});}
@@ -88,6 +88,6 @@ async function wipe(percent){const stage=await page.locator('#stage').boundingBo
  await page.setViewportSize({width:1040,height:800});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await screenshot('07-compact');checks.push('high-contrast light theme, dark theme, Arabic RTL and compact layout');
  const broken=await page.locator('img').evaluateAll(es=>es.filter(e=>e.offsetParent!==null&&(!e.complete||!e.naturalWidth)).map(e=>e.src));assert.deepEqual(broken,[]);assert.deepEqual(errors,[]);
  const runtime=await app.evaluate(({app})=>({version:app.getVersion(),packaged:app.isPackaged,portable:!!process.env.PORTABLE_EXECUTABLE_DIR}));
- const result={work,runtime,tests:checks,errors};await fs.writeFile(path.join(work,'smoke-results.json'),JSON.stringify(result,null,2));await fs.writeFile(path.join(root,'qa/latest.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));
+ const result={work,runtime,tests:checks,errors};await fs.writeFile(path.join(work,'smoke-results.json'),JSON.stringify(result,null,2));await fs.writeFile(path.join(qa,'latest.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));
  await app.close();app=null;
 })().catch(async e=>{console.error(e);console.error('Renderer errors:',errors);if(page){console.error('Notice:',await page.locator('#toast').textContent().catch(()=>''));await page.screenshot({path:path.join(work,'failure.png'),fullPage:true,scale:'css'}).catch(()=>{});}if(app)await app.close();process.exitCode=1;});

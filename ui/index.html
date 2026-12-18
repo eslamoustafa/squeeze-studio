@@ -1,26 +1,26 @@
 <!doctype html>
 <html lang="en" dir="ltr">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' http://squeeze.localhost data: blob:; frame-src http://squeeze.localhost; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' http://squeeze.localhost data: blob:; frame-src http://squeeze.localhost; media-src http://squeeze.localhost; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Squeeze Studio</title>
 <script src="boot.js"></script>
 <link rel="preload" href="fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="studio.css"><script type="module" src="app.js"></script></head>
 <body>
 <div id="shell">
-  <aside class="sidebar" id="queuePanel" aria-label="Images">
+  <aside class="sidebar" id="queuePanel" aria-label="Files">
     <div class="sidebar-top drag">
-      <div class="brand" aria-label="Squeeze Studio"><span class="brand-mark" aria-hidden="true"><i></i></span><strong>Squeeze Studio</strong></div>
+      <div class="brand" aria-label="Squeeze Studio"><span class="brand-mark" aria-hidden="true"><i></i></span><strong>Squeeze Studio</strong><span id="betaTag" hidden>Beta</span></div>
     </div>
     <div class="queue-heading">
-      <label class="select-all"><input id="selectAll" type="checkbox" aria-label="Select all images" checked><span data-t="yourImages">Images</span><span class="count" id="imageCount">0</span></label>
+      <label class="select-all"><input id="selectAll" type="checkbox" aria-label="Select all files" checked><span data-t="yourImages">Files</span><span class="count" id="imageCount">0</span></label>
       <div class="queue-tools">
         <button class="icon-button small" id="compressSelected" data-tip="compressSelected" aria-label="Recompress selected" disabled><i class="ic" style="--i:url(icons/refresh-cw.svg)"></i></button>
         <button class="icon-button small" id="clearAll" data-tip="clear" aria-label="Clear" disabled><i class="ic" style="--i:url(icons/trash-2.svg)"></i></button>
       </div>
     </div>
-    <div class="queue-empty" id="queueEmpty"><i class="ic" style="--i:url(icons/images.svg)"></i><p data-t="queueEmpty">Your batch starts here. Add your images or a folder.</p><div class="queue-keys"><span><kbd>Ctrl O</kbd><span data-t="addImages">Add images</span></span><span><kbd>Ctrl V</kbd><span data-t="paste">Paste image</span></span></div></div>
-    <ul class="queue-list" id="queueBody" aria-label="Images" tabindex="0"></ul>
+    <div class="queue-empty" id="queueEmpty"><i class="ic" style="--i:url(icons/images.svg)"></i><p data-t="queueEmpty">Your batch starts here. Add files or a folder.</p><div class="queue-keys"><span><kbd>Ctrl O</kbd><span data-t="addImages">Add files</span></span><span><kbd>Ctrl V</kbd><span data-t="paste">Paste image</span></span></div></div>
+    <ul class="queue-list" id="queueBody" aria-label="Files" tabindex="0"></ul>
     <div class="batch-summary">
       <div id="summaryText" class="summary-text"></div>
       <div class="export-actions">
@@ -37,7 +37,7 @@
     <div class="caption"><span id="currentName"></span><small id="currentDimensions"></small></div>
     <div class="toolbar-actions">
       <button class="icon-button" id="addFolder" data-tip="addFolder" aria-label="Add folder"><i class="ic" style="--i:url(icons/folder-plus.svg)"></i></button>
-      <button class="button primary" id="addFiles"><i class="ic" style="--i:url(icons/plus.svg)"></i><span data-t="addImages">Add images</span></button>
+      <button class="button primary" id="addFiles"><i class="ic" style="--i:url(icons/plus.svg)"></i><span data-t="addImages">Add files</span></button>
       <span class="toolbar-rule" aria-hidden="true"></span>
       <button class="icon-button" id="settingsBtn" data-tip="appSettings" aria-label="Settings"><i class="ic" style="--i:url(icons/settings-2.svg)"></i></button>
     </div>
@@ -47,14 +47,18 @@
     <div class="image-stage" id="stage">
       <div class="empty-state" id="emptyState">
         <div class="drop-well">
-          <span class="well-icon"><i class="ic" style="--i:url(icons/images.svg)"></i></span>
-          <h2 data-t="dropTitle">Drop images here</h2>
-          <p data-t="dropFormats">JPEG, PNG, WebP, AVIF, HEIC, TIFF, GIF, SVG and PSD, up to 100 megapixels</p>
-          <div class="empty-actions"><button class="button primary" id="browse"><i class="ic" style="--i:url(icons/upload.svg)"></i><span data-t="browse">Choose images</span></button><button class="button glass" id="pasteBtn"><i class="ic" style="--i:url(icons/clipboard-paste.svg)"></i><span data-t="paste">Paste image</span><kbd>Ctrl V</kbd></button></div>
+          <h2 data-t="dropTitle">Drop files here</h2>
+          <div class="drop-types">
+            <span title="JPEG, PNG, WebP, AVIF, HEIC, RAW, GIF, SVG"><i class="ic" style="--i:url(icons/images.svg)"></i><span data-t="stillFiles">Images</span></span>
+            <span title="PDF, PSD, PSB"><i class="ic" style="--i:url(icons/file-text.svg)"></i><bdi>PDF &amp; Photoshop</bdi></span>
+            <span title="MP4, MOV, MKV, WebM, AVI, WMV"><i class="ic" style="--i:url(icons/play.svg)"></i><span data-t="videos">Video</span></span>
+          </div>
+          <div class="empty-actions"><button class="button glass" id="browse"><i class="ic" style="--i:url(icons/upload.svg)"></i><span data-t="browse">Choose files</span></button><button class="button glass" id="pasteBtn"><i class="ic" style="--i:url(icons/clipboard-paste.svg)"></i><span data-t="paste">Paste image</span><kbd>Ctrl V</kbd></button></div>
         </div>
       </div>
       <div id="imageView" hidden><div id="imageMover"><div id="beforePane"><img id="beforeImage" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" draggable="false" alt="Original image"></div><div id="afterClip"><img id="afterImage" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" draggable="false" alt="Compressed image"></div></div><button id="wipeLine" aria-label="Drag comparison divider"><span><i class="ic" style="--i:url(icons/move-horizontal.svg)"></i></span></button><div class="image-label before" data-t="original">Original</div><div class="image-label after" data-t="compressed">Compressed</div><input type="range" min="0" max="100" value="50" id="wipeRange" aria-label="Before and after comparison"></div>
       <div id="pdfView" class="pdf-view" hidden><figure><figcaption data-t="original">Original</figcaption><iframe id="pdfBefore" title="Original PDF"></iframe></figure><figure><figcaption data-t="compressed">Compressed</figcaption><iframe id="pdfAfter" title="Compressed PDF"></iframe><div class="pdf-waiting" id="pdfWaiting"><span class="spinner"></span></div></figure></div>
+      <div id="videoView" class="pdf-view video-view" hidden><figure><figcaption data-t="original">Original</figcaption><video id="videoBefore" muted playsinline preload="metadata"></video></figure><figure><figcaption data-t="compressed">Compressed</figcaption><video id="videoAfter" controls playsinline preload="metadata"></video><div class="pdf-waiting" id="videoWaiting"><span class="spinner"></span><span id="videoPercent" class="video-percent"></span></div></figure></div>
       <div class="stage-hud" id="stageHud" hidden>
         <div class="view-tabs" role="group" aria-label="Compare view"><button class="active" id="viewWipe" data-tip="wipe"><i class="ic" style="--i:url(icons/move-horizontal.svg)"></i><span data-t="compare">Compare</span></button><button id="viewSplit" data-tip="split"><i class="ic" style="--i:url(icons/columns-2.svg)"></i><span data-t="sideBySide">Side by side</span></button></div>
         <span class="hud-rule" aria-hidden="true"></span>
@@ -62,7 +66,7 @@
         <span class="hud-rule" aria-hidden="true"></span>
         <button id="fullscreenBtn" class="hud-button" data-tip="fullscreen" aria-label="Full screen"><i class="ic" style="--i:url(icons/maximize.svg)"></i></button>
       </div>
-      <div class="drop-overlay" id="dropOverlay" hidden><i class="ic" style="--i:url(icons/images.svg)"></i><strong data-t="dropNow">Drop images to add them</strong></div>
+      <div class="drop-overlay" id="dropOverlay" hidden><i class="ic" style="--i:url(icons/images.svg)"></i><strong data-t="dropNow">Drop files to add them</strong></div>
       <div class="stage-loading" id="stageLoading" hidden><span class="spinner"></span></div>
     </div>
     <div class="result-bar" id="resultBar">
@@ -103,6 +107,34 @@
           <label class="row toggle-row"><span data-t="pdfStrip">Remove hidden data</span><input id="pdfStrip" type="checkbox" role="switch" checked><i></i></label>
         </div>
         <p class="pdf-note" data-t="pdfNote">Text, fonts and drawings stay exactly as they are. Only the photos inside are recompressed.</p>
+      </div>
+      <div id="videoSettings" hidden>
+        <div class="group">
+          <div class="row"><label for="videoPreset" data-t="preset">Preset</label><select id="videoPreset"><option value="balanced" data-t="pdfBalanced">Balanced</option><option value="quality" data-t="pdfQualityPreset">High quality</option><option value="small" data-t="pdfSmall">Smallest file</option><option value="web" data-t="videoWeb">For the web</option><option value="size" data-t="videoFit">Fit a size</option></select></div>
+          <div class="row stacked" id="videoQualityRow">
+            <div class="field-top"><label for="videoQuality" data-t="quality">Quality</label><output for="videoQuality" class="num" id="videoQualityValue"></output></div>
+            <input id="videoQuality" type="range" min="1" max="100" value="45">
+          </div>
+          <div class="row stacked" id="videoTargetRow" hidden>
+            <div class="field-top"><label for="videoTarget" data-t="videoTarget">Size to fit (MB)</label><span class="quality-value"><input id="videoTarget" type="number" min="1" step="1" value="25"></span></div>
+            <div class="target-chips"><button class="button" data-mb="8">8 MB</button><button class="button" data-mb="25">25 MB</button><button class="button" data-mb="50">50 MB</button><button class="button" data-mb="" data-t="customSize">Custom</button></div>
+          </div>
+          <div class="row"><label for="videoCodec" data-t="codec">Codec</label><select id="videoCodec"><option value="h264">H.264</option><option value="hevc" hidden disabled data-t="hevcChoice">Smaller file (HEVC)</option></select></div>
+          <div class="row"><label for="videoHeight" data-t="videoResolution">Resolution</label><select id="videoHeight"><option value="0" data-t="videoKeep">Keep original</option><option value="2160">4K · 2160p</option><option value="1440">1440p</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></div>
+        </div>
+        <p class="pdf-note" id="videoHint" data-t="videoNote"></p>
+        <details id="videoMore"><summary><span><i class="ic chevron" style="--i:url(icons/chevron-right.svg)"></i><span data-t="moreVideo">More options</span></span></summary>
+        <div class="details-content group">
+          <div class="two-fields">
+            <div class="field"><label for="videoStart" data-t="videoStart">Start (s)</label><input type="number" min="0" step="any" id="videoStart" placeholder="0"></div>
+            <div class="field"><label for="videoEnd" data-t="videoEnd">End (s)</label><input type="number" min="0" step="any" id="videoEnd"></div>
+          </div>
+          <label class="row toggle-row"><span><span data-t="rotate">Rotate</span> 90°</span><input id="videoRotate" type="checkbox" role="switch"><i></i></label>
+          <div class="row"><label for="videoFps" data-t="videoFps">Frame rate</label><select id="videoFps"><option value="0" data-t="videoKeep">Keep original</option><option value="60">60 fps</option><option value="30">30 fps</option><option value="24">24 fps</option></select></div>
+          <div class="row"><label for="videoAudio" data-t="videoAudio">Sound</label><select id="videoAudio"><option value="aac128" data-t="audioGood">Good, 128 kbps</option><option value="aac96" data-t="audioSmall">Smaller, 96 kbps</option><option value="none" data-t="audioNone">Remove sound</option></select></div>
+          <label class="row toggle-row"><span data-t="videoGpu">Use the graphics card</span><input id="videoGpu" type="checkbox" role="switch" checked><i></i></label>
+        </div>
+        </details>
       </div>
       <div id="psdSettings" hidden>
         <div class="group">
@@ -145,14 +177,15 @@
   </section>
   <section data-pane="about">
    <div class="dialog-head"><span class="brand-mark large" aria-hidden="true"><i></i></span><div><h2>Squeeze Studio</h2><small id="versionLabel"></small></div></div>
-   <p data-t="aboutText">Images compress automatically after import.</p>
+   <p data-t="aboutText">Files compress automatically after import.</p>
    <p class="privacy-note"><i class="ic" style="--i:url(icons/shield-check.svg)"></i><span data-t="privacyNote"></span></p>
    <div class="group settings-group"><div class="row"><span class="update-text"><span data-t="updates">Updates</span><small id="updateStatus" class="update-status" aria-live="polite"></small></span><button type="button" class="button" id="checkUpdates" data-t="checkUpdates">Check for updates</button></div></div>
    <h3 data-t="shortcuts">Keyboard shortcuts</h3>
-   <div class="help-grid"><div><kbd>Ctrl O</kbd><span data-t="addImages">Add images</span></div><div><kbd>Ctrl V</kbd><span data-t="paste">Paste image</span></div><div><kbd>Ctrl Enter</kbd><span data-t="compressImages">Recompress</span></div><div><kbd>Ctrl S</kbd><span data-t="saveImage">Save image</span></div><div><kbd>← →</kbd><span data-t="switchImages">Previous / next image</span></div><div><kbd>Delete</kbd><span data-t="removeImage">Remove image</span></div><div><kbd data-t="doubleClick">Double-click</kbd><span data-t="zoomToggle">Fit / 100%</span></div><div><kbd>F</kbd><span data-t="fullscreen">Full screen</span></div><div><kbd>Ctrl ,</kbd><span data-t="appSettings">Settings</span></div></div>
+   <div class="help-grid"><div><kbd>Ctrl O</kbd><span data-t="addImages">Add files</span></div><div><kbd>Ctrl V</kbd><span data-t="paste">Paste image</span></div><div><kbd>Ctrl Enter</kbd><span data-t="compressImages">Recompress</span></div><div><kbd>Ctrl S</kbd><span data-t="saveFile">Save file</span></div><div><kbd>← →</kbd><span data-t="switchImages">Previous / next file</span></div><div><kbd>Delete</kbd><span data-t="removeImage">Remove file</span></div><div><kbd data-t="doubleClick">Double-click</kbd><span data-t="zoomToggle">Fit / 100%</span></div><div><kbd>F</kbd><span data-t="fullscreen">Full screen</span></div><div><kbd>Ctrl ,</kbd><span data-t="appSettings">Settings</span></div></div>
    <p data-t="qualityHelp"></p><p data-t="codecHelp"></p><p class="help-small" data-t="cliHelp"></p><p class="help-small" data-t="safeHelp"></p><p class="help-small" data-t="licenseNote"></p>
   </section>
  </div>
 </dialog>
+<dialog id="closeDialog"><p data-t="closeBusy">Files are still processing. Close the app?</p><div class="dialog-actions"><button class="button" id="confirmClose" data-t="closeApp">Close app</button><button class="button primary" id="keepOpen" data-t="keepProcessing">Keep processing</button></div></dialog>
 <dialog id="presetDialog"><h2 data-t="savePreset">Save preset</h2><label class="field"><span data-t="presetName">Preset name</span><input type="text" id="presetName" maxlength="60"></label><div class="dialog-actions"><button class="button" id="cancelPreset" data-t="cancel">Cancel</button><button class="button primary" id="confirmPreset" data-t="save">Save</button></div></dialog>
 </body></html>

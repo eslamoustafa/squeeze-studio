@@ -513,8 +513,11 @@ pub fn inspect(b: &[u8]) -> R<Value> {
     let (tw, th) = if d.px.width <= 128 && d.px.height <= 96 { (d.px.width, d.px.height) } else { (tw, th) };
     let thumb = resize(&d.px, tw, th, fir::FilterType::Bilinear)?;
     let webp = webp::Encoder::from_rgba(&thumb.data, tw, th).encode(75.0);
+    // A very large PSD is previewed smaller; report the document's real size.
+    let be = |o: usize| u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+    let (width, height) = if d.format == "psd" { (be(18), be(14)) } else { (d.px.width, d.px.height) };
     Ok(json!({
-        "width": d.px.width, "height": d.px.height, "format": d.format, "hasAlpha": d.has_alpha,
+        "width": width, "height": height, "format": d.format, "hasAlpha": d.has_alpha,
         "pages": d.pages, "depth": if d.depth16 { "ushort" } else { "uchar" }, "bytes": b.len(),
         "hasProfile": d.has_profile,
         "thumbnail": format!("data:image/webp;base64,{}", base64::engine::general_purpose::STANDARD.encode(&*webp)),

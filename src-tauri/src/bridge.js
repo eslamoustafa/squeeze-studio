@@ -41,7 +41,7 @@
     ready: () => call('ready'),
     appearance: theme => call('appearance', { theme }),
     bootstrap: () => call('bootstrap'),
-    pickFiles: () => call('pick_files'),
+    pickFiles: filters => call('pick_files', { filters }),
     pickFolder: () => call('pick_folder'),
     dropFiles: () => { const paths = dropped; dropped = []; return call('import', { paths }); },
     importPaths: paths => call('import', { paths }),
@@ -54,6 +54,8 @@
     preview: id => call('preview', { id }),
     process: (ids, options) => call('process', { ids, options }),
     cancel: () => call('cancel'),
+    quit: () => call('quit'),
+    cancelItem: id => call('cancel_item', { id }),
     remove: ids => call('remove', { ids }),
     save: (kind, ids, suffix, sizes, options) => call('save', { kind, ids, suffix, sizes, options }),
     watch: (options, stop) => call('watch', { options, stop }),
@@ -68,11 +70,11 @@
   // Frameless window: draw the Windows caption buttons and make the toolbars drag the window.
   const glyph = { min: '', max: '', restore: '', close: '' };
   const style = `:root{--caption-w:138px}
-.wc{position:fixed;top:0;right:0;direction:ltr;display:flex;z-index:2147483000;height:52px}
-.wc button{all:unset;width:46px;height:52px;display:grid;place-items:center;font:10px 'Segoe Fluent Icons','Segoe MDL2 Assets';color:var(--ink);transition:background-color var(--t-state,140ms)}
-.wc button:hover{background:var(--hover)}.wc button:active{background:var(--press)}
+.wc{position:fixed;top:0;right:0;direction:ltr;display:flex;align-items:center;justify-content:flex-end;gap:4px;width:var(--caption-w);height:52px;padding-right:12px;box-sizing:border-box;z-index:2147483000;-webkit-app-region:no-drag}
+.wc button{all:unset;width:28px;height:28px;border-radius:6px;display:grid;place-items:center;font:10px 'Segoe Fluent Icons','Segoe MDL2 Assets';color:var(--ink-2);transition:background-color var(--t-state) ease,color var(--t-state) ease,transform var(--t-press) ease}
+.wc button:hover{background:var(--track-strong);color:var(--ink)}.wc button:active{background:var(--track-strong);transform:scale(.94)}
 .wc .x:hover{background:#c42b1c;color:#fff}.wc .x:active{background:#a52819;color:#fff}
-.wc button:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}`;
+.wc button:focus-visible{outline:2px solid var(--ring);outline-offset:1px}`;
   const controls = () => {
     const w = T().window.getCurrentWindow();
     const s = document.createElement('style'); s.textContent = style; document.head.append(s);
