@@ -72,7 +72,7 @@ function applyState(s){for(const id of fieldIds){if(!(id in s))continue;const e=
 // Trim and rotation apply to this batch only, never to a future import or CLI run.
 function persist(){api.preferences({language,theme,accent,reduceMotion,autoCompress,settings:{...state(),videoStart:'',videoEnd:'',videoRotate:false},presets:userPresets,lastOptions:{...options(),pdf:pdfOptions(),psd:psdOptions(),video:{...videoOptions(),start:0,end:0,rotate:false},filename:$('suffix').value}}).then(r=>{if(r?.error)console.warn(r.error);});}
 function translate(){
-  document.documentElement.lang=language;document.documentElement.dir=isRtl()?'rtl':'ltr';document.documentElement.classList.toggle('rtl',isRtl());
+  document.documentElement.lang=language;document.documentElement.dir='ltr';document.documentElement.classList.toggle('rtl-text',isRtl());// owner: Arabic keeps the English layout; only the text runs right to left
   for(const e of document.querySelectorAll('[data-t]'))e.textContent=t(e.dataset.t);
   for(const e of document.querySelectorAll('[data-tip]')){e.title=t(e.dataset.tip);e.setAttribute('aria-label',t(e.dataset.tip));}
   for(const id of ['queuePanel','queueBody'])$(id).setAttribute('aria-label',t('yourImages'));
@@ -301,7 +301,7 @@ api.onEvent(async e=>{
   if(e.type==='complete'){setBusy(false);const failed=items.filter(i=>i.status==='error');if(e.cancelled||failed.length)notify(t(e.cancelled?'processingStopped':'processingDone')+(failed.length?': '+failed.length+' '+t('error'):''),failed.length>0);if(current){const i=items.find(i=>i.id===current);if(i?.result?.targetMet===false)notify(t('targetMiss'),true);}}
 });
 $('addFiles').onclick=$('browse').onclick=()=>importImages('files');$('addFolder').onclick=()=>importImages('folder');
-$('langList').innerHTML=LANGS.map(([c,n,e])=>'<button type="button" class="lang-option" role="radio" data-lang="'+c+'" lang="'+c+'"'+(RTL.includes(c)?' dir="rtl"':'')+'>'+esc(n)+(n===e?'':'<small lang="en" dir="ltr">'+esc(e)+'</small>')+'</button>').join('');
+$('langList').innerHTML=LANGS.map(([c,n,e])=>'<button type="button" class="lang-option" role="radio" data-lang="'+c+'" lang="'+c+'">'+esc(n)+(n===e?'':'<small lang="en" dir="ltr">'+esc(e)+'</small>')+'</button>').join('');
 // Updates: GitHub is asked only when the user clicks; downloading stays in the browser.
 let update=null;
 function renderUpdate(){const s=$('updateStatus'),b=$('checkUpdates');s.className='update-status';b.classList.toggle('primary',update?.state==='newer');b.dataset.t=update?.state==='newer'?'downloadUpdate':'checkUpdates';b.textContent=t(b.dataset.t);b.disabled=update?.state==='checking';
@@ -407,7 +407,7 @@ document.addEventListener('keydown',e=>{
   if(mod&&key==='s'){e.preventDefault();if(current)save('single',[current]);return;}
   // The divider owns the arrow keys while focused; dialogs and fields keep theirs.
   if(editing||mod||e.altKey||document.querySelector('dialog[open]')||document.activeElement===$('wipeLine'))return;
-  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)&&items.length){e.preventDefault();const n=items.findIndex(i=>i.id===current);let d=['ArrowRight','ArrowDown'].includes(e.key)?1:-1;if(isRtl()&&['ArrowLeft','ArrowRight'].includes(e.key))d=-d;choose(items[(n+d+items.length)%items.length].id);}
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)&&items.length){e.preventDefault();const n=items.findIndex(i=>i.id===current);let d=['ArrowRight','ArrowDown'].includes(e.key)?1:-1;choose(items[(n+d+items.length)%items.length].id);}
   else if(e.key==='Delete'&&current&&!busy){e.preventDefault();remove([current]);}
   else if(key==='f'&&current&&!document.fullscreenElement){e.preventDefault();$('fullscreenBtn').click();}
 });
